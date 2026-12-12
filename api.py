@@ -22,6 +22,7 @@ from fastapi import (BackgroundTasks, FastAPI, File, Form, HTTPException,
                      Request, Response, UploadFile)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from core.llm import transcribe, analyse, answer
@@ -345,6 +346,7 @@ async def lifespan(_app: FastAPI):
 # ---------------------------------------------------------------- app
 
 app = FastAPI(title="DOC MITRA API", version="1.0.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 app.add_middleware(
     CORSMiddleware,
