@@ -1,11 +1,15 @@
+import random
 import time
 from typing import List, Optional
 from pydantic import BaseModel
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from core.config import get_api_key, get_model, get_backup_model
 
 _client = None
+
+RETRY_CODES = {429, 503}   # rate limit, model overloaded
+TRIES_PER_MODEL = 3
 
 
 def client():
@@ -15,23 +19,37 @@ def client():
     return _client
 
 
-def _call(contents, schema=None, retries=1):
-    """Try primary model, then backup model. Returns response text."""
+def _call(contents, schema=None):
+    """Main model with exponential backoff on 429/503, then the backup model.
+    Returns response text."""
+    cfg = types.GenerateContentConfig(
+        response_mime_type="application/json" if schema else "text/plain",
+        response_schema=schema,
+    )
+    models = [get_model()]
+    backup = get_backup_model()
+    if backup and backup != models[0]:
+        models.append(backup)
+
     last = None
-    for model in (get_model(), get_backup_model()):
-        for attempt in range(retries + 1):
+    for model in models:
+        for attempt in range(TRIES_PER_MODEL):
             try:
-                cfg = types.GenerateContentConfig(
-                    response_mime_type="application/json" if schema else "text/plain",
-                    response_schema=schema,
-                )
                 r = client().models.generate_content(model=model, contents=contents, config=cfg)
                 if r.text:
                     return r.text
                 last = RuntimeError("empty response")
-            except Exception as e:
+            except errors.APIError as e:
                 last = e
-                time.sleep(2 * (attempt + 1))
+                if e.code not in RETRY_CODES:
+                    break  # retrying this model will not help, go to the next model
+            except Exception as e:  # network problems and similar
+                last = e
+            if attempt < TRIES_PER_MODEL - 1:
+                wait = 2 * (2 ** attempt) + random.uniform(0, 1)  # about 2s, then 4s
+                print(f"[retry] {model}: {last}. Waiting {wait:.1f}s")
+                time.sleep(wait)
+        print(f"[fallback] {model} failed, trying next model")
     raise RuntimeError(f"Model call failed: {last}")
 
 
