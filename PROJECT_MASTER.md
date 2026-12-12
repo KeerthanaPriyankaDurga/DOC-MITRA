@@ -1,316 +1,491 @@
-PROJECT MASTER: DOC MITRA
-Project name: DOC MITRA — CONFIRMED
-Tagline: Every Document. Clearly Understood.
-Last updated: 12 Dec 2026
-Current phase: Streamlit app + real-document validation
-Status labels: PROPOSED | PENDING | IMPLEMENTED-NOT-VERIFIED | VERIFIED
-1. Confirmed Hackathon Facts
-- Solo participation; free.
-- Build window: Friday, 11 Dec, 9:00 PM IST to Sunday, 13 Dec, 9:00 PM IST.
-- Server clock decides the deadline.
-- Results: 20 Dec 2026.
-- Submission: public GitHub repository + README, live link, demo video (maximum 3 minutes), and short project description.
-- Track: AI for Local Communities.
-- README must list libraries, APIs, and AI coding assistants used.
-- Keep repository public and links working until results.
-- Judges may inspect the repository at the deadline; later commits may be ignored.
-- Shortlisted participants may be asked to explain their code.
-- Tie-break: higher "It works" score.
-- Rubric:
-  - Works: 30
-  - AI Usage: 25
-  - Engineering: 20
-  - Usefulness: 15
-  - Demo: 10
-2. PS-03 Requirements
-Must-have features
-1. PDF/photo upload, including multi-page documents.
-2. Summary in at least two languages.
-3. Key facts: deadlines, amounts, obligations, consequences.
-4. Interactive tickable checklist.
-5. Document-grounded chat with exact supporting quotations.
-6. Risky/unusual term warnings with reasons.
-7. Informational disclaimer and guidance on when to consult a professional.
-Bonus features
-- Read aloud
-- Calendar button
-- Compare two versions
-- Simple mode
-Guardrails
-- If information is absent, say: "The document doesn't say."
-- Do not save documents without consent.
-- Provide delete functionality.
-- Use fictional/made-up documents for the public demo.
-- Choose one document type and one reader and go deep.
-3. Judge Tests
-- J1: Upload sample document and produce summaries in two languages.
-- J2: Verify dates and amounts against the source.
-- J3: Ask three questions, including one unanswerable question.
-- J4: Test a photograph of a printed page.
-- J5: Check that risky-term warnings are present and evidence-grounded.
-4. Unconfirmed Items
-Live endpoint POST /chat/completions
-- Not found in the official rules or PS-03 page reviewed so far.
-- Organizer confirmation is pending.
-- Do not invent the external document-context mechanism.
-- Implement only if confirmed mandatory.
-5. Project Decisions
-- Project name: DOC MITRA — confirmed.
-- Track: PS-03.
-- Audience: Telugu-speaking first-time tenants in Hyderabad.
-- Main document: Rental agreement.
-- Languages: Telugu + English.
-- Hindi: only if time permits.
-- Stack: Streamlit + Gemini.
-- Database: None; session-only processing planned.
-- Primary model: gemini-3.5-flash.
-- Backup model: gemini-3.5-flash-lite.
-- Both models successfully generated Telugu and English text in an earlier generation test.
-- Model settings are read from .env through GEMINI_MODEL and GEMINI_BACKUP_MODEL.
-- Evidence approach: Gemini returns segment IDs; the application retrieves original quotations from the source text.
-- Missing information: explicit abstention rather than guessing.
-Privacy
-- The UI must clearly say that uploaded documents are sent to Google's Gemini API for processing.
-- Explain the application's own retention behavior accurately.
-- The app's "Delete everything" control clears the Streamlit session data.
-- Do not claim that deleting app session data deletes data held by Google or guarantees provider-side deletion.
-- Never claim that documents are not stored by Google unless verified.
-- Public demo must use fictional documents.
-6. Environment and GitHub
-<badge>VERIFIED</badge>
-- Python: 3.11.9.
-- Project folder: C:\docmitra.
-- Virtual environment: venv.
-- Installed libraries/import test: Streamlit, google-genai, PyMuPDF, Pydantic, python-dotenv.
-- requirements.txt contains pinned versions (exact contents not independently re-audited in this update).
-- .env exists locally and must never be committed.
-- .gitignore excludes .env, venv/, __pycache__/, *.pyc, and Streamlit secrets.
-GitHub
-Repository: https://github.com/KeerthanaPriyankaDurga/DOC-MITRA
-- Public repository created.
-- Branch: master.
-- Remote: origin.
-- Local branch tracks origin/master.
-- Initial commit: a7282f1.
-- Later confirmed push: 228c997.
-- Latest confirmed push: 396c103 (12 Dec 2026).
-- Push from 228c997 to 396c103 succeeded.
-- core/llm.py and the Step 4b prompt fix were included before this latest confirmed push, according to the workflow history.
-- Recheck git status and git log before the next commit; do not assume the working tree is clean.
-7. File and Feature Status
-File / feature	Current status	Evidence / notes
-.gitignore	VERIFIED	Created; excludes local secrets and environment files
-requirements.txt	VERIFIED	Dependency import test passed; pinned versions reported
-test_gemini.py	VERIFIED	Created and used during setup
-test_generate.py	VERIFIED	Both configured Gemini models generated Telugu and English text
-core/__init__.py	CREATED	File creation reported
-core/config.py	VERIFIED indirectly	test_generate.py imported config helpers and ran successfully
-core/evidence.py	IMPLEMENTED; tests passed	Evidence segmentation, IDs, quotation retrieval, number checks
-tests/__init__.py	CREATED	Fixed module import for test execution
-tests/test_evidence.py	VERIFIED	python -m tests.test_evidence passed after edge-case fix
-core/llm.py	VERIFIED by test run	Gemini transcription/analysis/chat test completed
-test_llm.py	VERIFIED by test run	Actual Gemini output reviewed
-app.py	IMPLEMENTED; UI launch verified	Streamlit app opened at localhost:8501; compile command was not separately confirmed
-sample_docs/sample_rental_agreement.pdf	VERIFIED in use	Uploaded and processed successfully by the app
-README	PENDING	Not yet created/reviewed
-api.py	PENDING / conditional	Only if endpoint is confirmed mandatory
-.env	LOCAL ONLY	Must remain uncommitted
-Evidence engine test details
-Command:
-python -m tests.test_evidence
-Latest confirmed output included:
-[S1] (p1) Monthly rent is Rs. 15,000 payable by the 5th of each month.
-[S2] (p1) Security deposit is Rs. 45,000.
-[S3] (p2) The landlord may enter the premises at any time.
-ALL EVIDENCE TESTS PASSED
-- An edge-case test was added: assert not numbers_ok("Rs. 5", ["S1"], segs).
-- The original implementation failed this test as expected, exposing substring matching.
-- The function was changed and the test suite passed again.
-- The corrected implementation itself has not yet had a separate code review.
-- Date normalization is not implemented. Equivalent representations such as 13 December 2026 and 2026-12-13 may cause false warnings.
-Status: Unit tests passed; additional review and broader validation remain.
-Gemini AI layer test details
-Command:
-python test_llm.py
-Latest reported test output established:
-- Document type was identified as Rental Agreement.
-- Telugu and English summaries were generated.
-- Facts and risk items were returned with evidence IDs.
-- Risk attention values were returned as English machine-readable codes (high, medium, etc.) after a prompt correction.
-- Answerable question: "What is the monthly rent?" returned Rs. 15,000 with source ID S3 and an exact quotation.
-- Unanswerable question: "What is the notice period for vacating?" returned found: False and no evidence IDs.
-Limitations still to verify:
-- test_llm.py is primarily an output-inspection test; not every output field is enforced by automated assertions.
-- Application-level validation of every checklist/risk/chat evidence ID still needs review.
-- Chat answers should also be checked for numeric consistency before displaying them.
-8. Streamlit Application — Step 5
-Verified end-to-end PDF run
-- app.py was created.
-- Streamlit launched successfully and displayed the DOC MITRA interface at localhost:8501.
-- The fictional rental agreement PDF was uploaded and processed.
-- The app displayed:
-  - Document type: Rental Agreement.
-  - Telugu and English summaries.
-  - Key facts with source quotations and page numbers.
-  - Interactive checklist.
-  - Risk warnings with attention levels and source quotations.
-  - Missing-information section.
-  - Document text section.
-  - Chat interface area.
-- The PDF run showed source-linked facts such as monthly rent Rs. 15,000, rent due by the 5th, and security deposit Rs. 45,000.
-- Risk examples shown included deposit forfeiture, landlord entry without notice, automatic renewal fee, and tenant responsibility for repairs.
-- Exact source quotations and page references were visible in the rendered result.
-<badge color="success">PDF processing verified</badge>
-Issues found in the first PDF result — fix before treating analysis as reliable
-1. Unsupported expansion: The model described the repair clause as including "major structural fixes", although the source wording only said the tenant bears the cost of all repairs and maintenance.
-2. Unlabelled suggestions: Risk follow-up suggestions and missing-term suggestions included specific time periods (for example, 15–30 days, 30 days, or 24 hours) without clearly marking them as optional questions to discuss, not document facts or legal standards.
-3. Inferred checklist date: The checklist converted "at the time of signing" into a specific calendar date (1 January 2027) without the source explicitly stating that the agreement would be signed on that date.
-4. Chat UI: The chat interface is visible, but a complete UI-level chat interaction has not yet been confirmed.
-5. Photo processing: The app accepts image file types, but a real printed-page photograph has not yet been tested end-to-end.
-Privacy wording
-The app caption was updated in source to communicate:
-- The document is sent to Google's Gemini API for processing.
-- The app does not intentionally save a permanent copy.
-- "Delete everything" clears document data from the app session.
-- Users should use sample or made-up documents only.
-The updated caption was reported saved, but a refreshed screenshot confirming the exact new wording was not yet provided. Do not imply provider-side deletion.
-Step 5 checklist
-- [x] Create app.py.
-- [x] Create fictional sample PDF (creation reported; actual upload and processing verified).
-- [x] Launch Streamlit and view the interface.
-- [x] Upload and process the sample PDF.
-- [x] Display summaries, facts, checklist, risks, missing items, and document text.
-- [ ] Confirm updated privacy caption in refreshed UI.
-- [ ] Test a chat question in the UI and inspect exact quotation/abstention behavior.
-- [ ] Fix unsupported clause expansion.
-- [ ] Label optional suggestions clearly and avoid presenting them as legal standards.
-- [ ] Prevent inferred dates from appearing as confirmed deadlines.
-- [ ] Validate chat answer evidence IDs and numbers.
-- [ ] Test a printed-page photo end-to-end.
-- [ ] Re-run regression tests after fixes.
-9. Current Development Phases
-Phase 0: Setup and Blockers
-Status: MOSTLY COMPLETE
-- [x] Python, venv, and libraries.
-- [x] Git and GitHub repository.
-- [x] Initial and subsequent GitHub pushes.
-- [x] Gemini API key works (stored only in local .env).
-- [x] Both configured Gemini models generated Telugu and English responses.
-- [x] Project name confirmed as DOC MITRA.
-- [ ] Confirm endpoint requirement with organizer.
-Phase 1: Sample Documents
-Status: IN PROGRESS
-- [x] Fictional rental agreement sample created and processed by app.
-- [ ] Review sample content and ensure planted clauses are clear and internally consistent.
-- [ ] Balanced rental agreement for false-positive testing.
-- [ ] Two phone photographs of printed pages: one clear and one angled.
-- [ ] Additional document types only after core rental-agreement workflow is stable.
-Phase 2: Core Application
-Status: IN PROGRESS
-- [x] Evidence segmentation and page tracking.
-- [x] Evidence ID validation tests.
-- [x] Original quotation retrieval.
-- [x] Initial number-validation unit tests.
-- [x] Substring-matching edge case added and passing after code change.
-- [x] Gemini transcription/analysis/chat test run.
-- [x] Telugu and English generation tested.
-- [x] Streamlit UI launched.
-- [x] First sample PDF processed end-to-end.
-- [ ] Review corrected numbers_ok() implementation.
-- [ ] Improve date normalization without weakening numeric verification.
-- [ ] Fix unsupported expansions and inferred deadlines.
-- [ ] Clearly separate optional suggestions from document facts.
-- [ ] Validate all evidence IDs at the application boundary.
-- [ ] Apply number/evidence validation to chat answers.
-- [ ] Complete UI chat tests: answerable and unanswerable questions.
-- [ ] Test printed-photo processing.
-- [ ] Run judge tests J1–J5 locally.
-Phase 3: Deployment
-Status: PENDING
-- [ ] Commit and push verified milestones regularly.
-- [ ] Deploy using Streamlit Cloud.
-- [ ] Configure secrets securely:
-  - GEMINI_API_KEY
-  - GEMINI_MODEL
-  - GEMINI_BACKUP_MODEL
-- [ ] Test J1–J5 on the live link.
-- [ ] Test in a fresh browser session.
-Phase 4: Endpoint
-Status: PENDING; only if organizer confirms it is mandatory
-- [ ] Implement api.py and /chat/completions.
-- [ ] Match the exact required response JSON.
-- [ ] Test full conversation history.
-- [ ] Deploy and test with curl.
-- [ ] Confirm team name, base URL, key requirement, and model name.
-Phase 5: Quality and Boosters
-Status: PENDING
-- [ ] Evaluate at least 10 questions: 8 answerable and 2 unanswerable.
-- [ ] Measure quotation verification.
-- [ ] Measure false positives using a balanced agreement.
-- [ ] Add and verify privacy note in UI and README.
-- [ ] Simple mode (already present as a UI control; behavior still needs verification).
-- [ ] .ics calendar export only if time permits.
-Phase 6: Submission
-Status: PENDING
+# DOC MITRA — PROJECT UPDATE
 
-Finish at least 3 hours before the deadline.
-- [ ] README: problem, users, features, setup, libraries, APIs, AI assistants, limitations, screenshots, evaluation.
-- [ ] Demo video of maximum 3 minutes.
-- [ ] Show Telugu summary, extracted facts, risk warning, chat, photo processing, and deletion.
-- [ ] Prepare short description.
-- [ ] Submit on the hackathon page.
-- [ ] Recheck all links.
-10. Cut Order If Time Is Short
-Cut in this order:
-1. Hindi.
-2. Calendar export.
-3. Simple mode polish.
-4. Extra document types.
-5. Endpoint polish, if optional.
-Never cut:
-- Evidence-grounded quotations.
-- Abstention when information is absent.
-- Printed-photo processing.
+**Last Updated:** 12 December 2026  
+**Project:** DOC MITRA  
+**Hackathon:** Edvinci — MASQUERADE '26  
+**Problem Statement:** PS-03 — Official Document Intelligence  
+**Development Mode:** Solo  
+**Status:** Backend tested; UI redesign in progress; deployment pending.
+
+---
+
+## 1. Project Vision
+
+DOC MITRA is an AI-powered document intelligence assistant that helps ordinary people understand complicated official documents in their preferred language.
+
+**Tagline:** Every Document. Clearly Understood.
+
+The goal is not simply to extract text from documents. The system should explain what a document means, identify important obligations and risks, highlight missing information, and answer questions with evidence from the original document.
+
+### Target Users
+
+- People who struggle to understand legal or official documents.
+- Telugu-speaking tenants and first-time renters.
+- People who need simple explanations of complicated documents.
+
+### Primary Demo Scenario
+
+A Telugu-speaking person uploads a fictional rental agreement and receives a clear explanation of rent, deposit, deadlines, responsibilities, penalties, risks and missing information.
+
+---
+
+## 2. Expected Final Product
+
+The final product should include:
+
+1. Premium landing page and professional branding.
+2. PDF and image upload.
+3. Camera-based document capture.
+4. Telugu and English language selection.
+5. Simple mode with shorter sentences.
+6. AI-powered document understanding.
+7. Plain-language summary.
+8. Key facts with source evidence.
+9. Dates, amounts, deadlines and obligations.
+10. Risk and unusual clause detection.
+11. Action checklist.
+12. Missing information detection.
+13. Evidence-backed document chat.
+14. Source quotations and page references.
+15. Privacy information and Delete Everything functionality.
+16. Responsive and polished interface.
+
+The final experience must feel like a complete AI product, not merely a basic file-upload application.
+
+---
+
+## 3. Technology Stack
+
+| Component | Technology |
+|---|---|
+| Programming language | Python 3.11.9 |
+| Frontend | Streamlit |
+| AI model | Google Gemini |
+| AI SDK | google-genai |
+| Document processing | Existing transcription pipeline |
+| Evidence validation | Custom Python logic |
+| Styling | Custom CSS |
+| Version control | Git and GitHub |
+| Development environment | VS Code |
+| Environment variables | python-dotenv |
+
+---
+
+## 4. Implemented Backend
+
+### 4.1 Gemini Integration
+
+- Gemini API connectivity established.
+- Document transcription function implemented.
+- Document analysis function implemented.
+- Question-answering function implemented.
+- Telugu and English output supported.
+
+### 4.2 Evidence Verification
+
+The project includes an evidence-first approach.
+
+- Document text is segmented into source sections.
+- Source sections receive identifiers.
+- AI-generated evidence identifiers are validated.
+- Numeric claims are checked against source text.
+- Exact source quotations are retrieved by the application.
+- Unsupported questions can be rejected.
+
+### 4.3 Document Analysis
+
+The existing backend supports:
+
+- Document type identification.
+- Plain-language summary.
+- Key facts.
+- Important dates and amounts.
+- Responsibilities and obligations.
+- Risk identification.
+- Missing information.
+- Suggested questions.
+- Document-grounded question answering.
+
+### 4.4 Abstention
+
+When the document does not contain sufficient evidence, the application can respond:
+
+"The document doesn't say."
+
+This is an important trust and reliability feature.
+
+---
+
+## 5. Previous Testing Results
+
+The following tests were previously completed successfully.
+
+| Test | Result |
+|---|---|
+| Gemini connectivity | Passed |
+| Gemini generation | Passed |
+| Accuracy tests | Passed |
+| Evidence tests | Passed |
+| English analysis | Passed |
+| Telugu analysis | Passed |
+| Numeric fact checks | Passed |
+| Evidence quotation retrieval | Passed |
+| Answerable question | Passed |
+| Unanswerable question abstention | Passed |
+| Sample rental agreement analysis | Previously tested successfully |
+
+### Previously Identified Issues
+
+- Risk severity inconsistency for certain clauses.
+- Some clauses may be incorrectly classified as risks.
+- Suggested question fallback may be in English when Telugu is selected.
+- Numeric verification does not guarantee complete semantic accuracy.
+- Full multi-page and corrupted-file testing remains pending.
+
+These issues must be reviewed before final submission.
+
+---
+
+## 6. Current Project Structure
+
+```text
+DOC-MITRA/
+│
+├── app.py
+├── requirements.txt
+├── PROJECT_MASTER.md
+├── PROJECT_UPDATE.md
+├── .gitignore
+│
+├── core/
+│   ├── __init__.py
+│   ├── llm.py
+│   └── evidence.py
+│
+├── ui/
+│   ├── __init__.py
+│   └── styles.py
+│
+├── tests/
+│   └── test_accuracy.py
+│
+├── sample_docs/
+│   └── sample_rental_agreement.pdf
+│
+├── test_llm.py
+│
+├── .streamlit/
+│   └── config.toml
+│
+└── venv/
+```
+
+Note: This is the intended/current working structure based on the files confirmed during development. Verify the final directory before submission.
+
+---
+
+## 7. Current UI Development Status
+
+The UI redesign was divided into six units.
+
+### U1 — Landing Page and Input Experience
+
+**Implemented, syntax checked; visual acceptance pending.**
+
+Current work includes:
+
+- DOC MITRA branding.
+- Landing page heading and description.
+- Three-step introduction.
+- Upload and camera selection.
+- Telugu and English selection.
+- Simple mode.
+- Fictional sample document button.
+- Privacy information.
+- Disclaimer.
+- Document processing status.
+- Session cache keyed by document hash, language and simple mode.
+- Delete Everything functionality.
+
+CSS is defined in `ui/styles.py` and imported into `app.py`.
+
+The CSS rendering approach was corrected to inject styles through a `<style>` block.
+
+Latest checks:
+
+- `python -m py_compile app.py ui\styles.py` — no output; syntax check passed.
+- Streamlit application launched.
+- Raw CSS text is no longer visible in the browser after the correction.
+- User did not approve the visual design.
+
+**Important:** U1 must not be considered visually complete. The current interface does not yet meet the intended hackathon-winning product standard.
+
+### U2 — Dashboard Shell and Overview
+
+Status: Pending.
+
+Expected:
+- Professional application workspace.
+- Document overview.
+- Clear navigation.
+- Consistent visual hierarchy.
+
+### U3 — Key Facts and Risks
+
+Status: Pending.
+
+Expected:
+- Fact cards.
+- Amounts and deadlines.
+- Evidence references.
+- Risk severity.
+- Consistent severity classification.
+
+### U4 — Checklist and Missing Information
+
+Status: Pending.
+
+Expected:
+- Actionable checklist.
+- Document-derived versus suggested actions.
+- Missing information panel.
+
+### U5 — AI Chat
+
+Status: Pending as a separate UI milestone.
+
+Expected:
+- Professional chat interface.
+- Source-backed answers.
+- Clear abstention behaviour.
+
+### U6 — Privacy, Polish and Responsive Design
+
+Status: Pending.
+
+Expected:
+- Delete Everything verification.
+- Session handling.
+- Responsive mobile layout.
+- Error states.
+- Final visual consistency.
+
+---
+
+## 8. Design Direction — Important Decision
+
+The current landing page is not the final approved design.
+
+The user expects a polished, premium AI product experience.
+
+The redesign must prioritize:
+
+- Strong product identity.
+- Professional typography.
+- Consistent spacing.
+- Intentional colour palette.
+- Modern dashboard layout.
+- Clear document-analysis hierarchy.
+- High-quality information cards.
+- Trustworthy evidence presentation.
+- Mobile responsiveness.
+
+Avoid spending development time on isolated CSS changes without a complete design direction.
+
+The entire user journey should be designed as one coherent product.
+
+---
+
+## 9. Repository and Git Status
+
+- Git initialized.
+- Remote GitHub repository configured.
+- Branch: `master`.
+- Previously confirmed pushed commit: `a457d53`.
+- Commit message: `Add document analysis app and accuracy safeguards`.
+- Previous push succeeded.
+- Latest U1 changes are local changes and should not be assumed committed or pushed.
+- A local backup named `app_u1_backup.py` was created.
+- Do not overwrite or delete the backup without checking.
+
+GitHub repository:
+
+https://github.com/KeerthanaPriyankaDurga/DOC-MITRA
+
+---
+
+## 10. Hackathon Submission Requirements
+
+The final submission must be checked for:
+
+- Working application.
+- Public GitHub repository.
+- Complete README.
+- Live deployment link.
+- Demo video or screen recording.
+- Short project description.
+- AI/API and library disclosures.
+- Explanation of AI coding assistants used.
+- Working links through the required judging period.
+- Ability to explain the implementation during evaluation.
+
+### Evaluation Priorities
+
+| Criterion | Weight |
+|---|---:|
+| Working solution | 30% |
+| AI usage | 25% |
+| Engineering | 20% |
+| Usefulness | 15% |
+| Demo | 10% |
+
+The product must demonstrate both useful AI capabilities and reliable engineering.
+
+---
+
+## 11. Remaining Work
+
+### Immediate Priority
+
+1. Reassess the complete product design.
+2. Establish a premium landing page and dashboard direction.
+3. Finish U1 with visual approval.
+4. Implement and verify U2.
+5. Implement and verify U3.
+6. Implement and verify U4.
+7. Implement and verify U5.
+8. Implement and verify U6.
+
+### Testing
+
+- Upload PDF.
+- Upload JPG/PNG.
+- Camera capture.
+- Telugu explanation.
+- English explanation.
+- Simple mode.
+- Cache reuse.
+- New document replacement.
+- Delete Everything.
+- Evidence validation.
+- Unanswerable questions.
+- Large files.
+- Invalid/corrupted files.
+- Mobile responsiveness.
+
+### Final Delivery
+
+- Full regression testing.
+- Git commit and push.
+- README preparation.
 - Deployment.
-- Working demo video.
-- Accurate privacy messaging.
-11. Session Log
-Session 1 — 12 Dec 2026
-- Project planning and hackathon requirements reviewed.
-- Environment and dependencies set up.
-- Gemini authentication and generation tested.
-- GitHub repository created.
-- Initial commit pushed: a7282f1.
-Session 2 — 12 Dec 2026
-- Evidence engine added to core/evidence.py.
-- Tests folder and tests/test_evidence.py created.
-- tests/__init__.py created to support module execution.
-- Evidence test suite passed.
-- Substring-matching bug detected through an edge-case test.
-- numbers_ok() changed; test suite passed again.
-- Gemini AI layer and test_llm.py added.
-- test_llm.py run; Telugu/English summaries, evidence-linked facts/risks, answerable question, and abstention question were observed.
-- English-only machine-readable kind and attention code constraint added to the analysis prompt.
-- Latest confirmed GitHub push: 396c103.
-- Evidence tests re-run after that push; all passed.
-Session 3 — 12 Dec 2026
-- app.py created.
-- Streamlit app launched successfully at localhost:8501.
-- Fictional rental agreement PDF uploaded and processed.
-- PDF results displayed summaries, facts, checklist, risk warnings, missing items, document text, and chat area.
-- Exact quotations and page references were visible in the result.
-- First end-to-end review identified unsupported clause expansion, unlabelled suggestions, and an inferred checklist date.
-- Privacy caption source text updated; refreshed UI confirmation still pending.
-- Claude review/fix request prepared; response and implementation are pending.
-12. Immediate Next Actions
-1. Send the prepared review request to Claude and obtain its proposed fixes for the three analysis-quality issues.
-2. Paste Claude's response here for review before changing project files.
-3. Review the proposed changes for source-grounding, evidence validation, and regression risk.
-4. Implement only the approved changes, one step at a time.
-5. Re-run python -m tests.test_evidence and python test_llm.py.
-6. Re-test the sample PDF in Streamlit.
-7. Test one answerable and one unanswerable question through the UI.
-8. Test one printed-page photograph.
-9. Check Git status, commit, and push verified changes.
-10. Move to deployment and submission preparation with enough time for a complete demo.
-Workflow rule: Never mark a feature VERIFIED based only on code being pasted or created. Require actual test output or visible end-to-end behavior. Keep implementation step-by-step; do not jump ahead. Never expose or commit the Gemini API key.
+- Live app testing.
+- Demo recording.
+- Submission verification.
+
+Deployment should happen only after the UI milestones and essential tests are complete.
+
+---
+
+## 12. Collaboration and Development Rules
+
+1. Work one step at a time.
+2. Review Claude-generated code before applying it.
+3. Preserve previously working backend functionality.
+4. Do not change `core/` without explaining the reason.
+5. Do not claim tests passed without actual output.
+6. Distinguish implemented, tested and verified features.
+7. Update this project record after meaningful milestones.
+8. Never claim a local file has been updated unless the user confirms it.
+9. Avoid unnecessary rewrites and repeated CSS patches.
+10. Prioritize the final product experience over simply finishing code quickly.
+
+---
+
+## 13. Overall Project Status
+
+**Backend:** Previously tested successfully.
+
+**AI capabilities:** Implemented and previously tested.
+
+**Evidence validation:** Implemented and previously tested.
+
+**New UI:** In progress; syntax checked, visual design not approved.
+
+**U1–U6:** Not yet completed.
+
+**Deployment:** Pending.
+
+**Final submission:** Pending.
+
+**Winning-level product experience:** Not yet achieved.
+
+---
+
+## 14. Immediate Next Objective
+
+Stop treating the current landing page as the finished design.
+
+First establish the complete visual direction for DOC MITRA, including its landing page, document workspace, analysis dashboard and chat experience.
+
+Then implement the redesign incrementally while preserving the working AI backend.
+
+**The objective is to deliver a reliable, polished and genuinely useful AI document intelligence product — not just a Streamlit application that runs.**
+
+
+
+
+---
+
+## MILESTONE: API Layer v1 — 2026-12-12
+
+### ✅ Implemented (awaiting test confirmation)
+- `api.py` — FastAPI wrapper over `core/*` with no changes to `core/`, `app.py`, or `ui/`
+- Endpoints: `GET /api/health`, `POST /api/documents`, `GET /api/documents/{id}`,
+  `POST /api/documents/{id}/explain`, `POST /api/documents/{id}/ask`,
+  `DELETE /api/session`
+- Session model: HttpOnly cookie `docmitra_sid`, 4h TTL, in-memory store, background sweeper
+- **Condition 3** — strict session ownership on every doc-scoped endpoint (foreign doc → 404)
+- **Condition 4** — background pipeline catches all exceptions, sets `stage="error"`,
+  returns safe plain-text messages (no stack trace / API key / document text)
+- Real pipeline stages: `queued / transcribing / segmenting / analysing / validating / ready / error`
+- **Condition 1** — checklist document-origin items are `verified` only when their
+  evidence IDs pass `ids_valid`; AI suggestions are `verified=false` with empty evidence
+- **Condition 2** — invalid `due` dates are passed through `clean_due` and become `null`;
+  the underlying task is preserved
+- Evidence integrity: per-item `verified` flag mirrors `app.py::verify` exactly
+  (`ids_valid` + `numbers_ok` for facts and risks; `ids_valid` for document checklist items)
+- Abstention: server-injected `"The document doesn't say."` when `found=False`,
+  `ids_valid` fails, or `answer` is empty
+- Upload validation: magic-byte MIME detection, 8 MB size limit, 20-page PDF limit
+- CORS pinned to `localhost:8000` / `127.0.0.1:8000` (dev only)
+
+### 🧪 To be tested (blocking — do NOT start frontend until green)
+- [ ] T1 `GET /api/health` → 200
+- [ ] T2 `POST /api/documents` sample PDF → `doc_id` returned
+- [ ] T3 `GET /api/documents/{id}` reaches `status=ready`
+- [ ] T4 `/ask` answerable → `found=true`, evidence present
+- [ ] T5 `/ask` unanswerable → `answer == "The document doesn't say."`
+- [ ] T6 `/explain` to Telugu → `language=Telugu`, Telugu script in summary
+- [ ] T7 cross-session `GET` → 404
+- [ ] T8 `DELETE /api/session` → 200, subsequent `GET` → 404
+- [ ] T9 unsupported file → 415
+- [ ] T10 JPEG photo upload end-to-end
+
+### ⏸ Pending (next milestones)
+- `web/index.html`, `web/app.css`, `web/app.js` (5-screen custom frontend)
+- `StaticFiles` mount of `web/` at `/` inside `api.py`
+- Public deployment (single uvicorn worker)
+- README, fictional sample document, 3-minute demo video
+
+### ⚠️ Known limitations (documented, not fixed)
+- In-memory session store — single-worker only; server restart loses sessions
+- Page numbers come from Gemini's `PAGE n` markers in the transcript; UI will label
+  them "Page as read by AI" — not independently verified against the original PDF
+- `suggestion_ok()` is defined in `core/evidence.py` but not called anywhere; risk/missing
+  `suggested_question` values are prompt-constrained but not number-checked by code
+- `numbers_ok()` is not applied to chat `answer` text (quotes are copied verbatim by
+  `cited()`, so quoted content is safe; the free-text answer is prompt-constrained only)
+- File bytes are held in the background task's argument tuple until pipeline completes,
+  then GC'd. Never written to disk. Only `{hash, name, raw, segs, num, cache}` is kept
+- No authentication — sessions are per-browser-cookie only

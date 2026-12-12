@@ -1,6 +1,8 @@
+
 import random
 import time
 from typing import List, Optional
+
 from pydantic import BaseModel
 from google import genai
 from google.genai import errors, types
@@ -25,6 +27,7 @@ def _call(contents, schema=None):
     cfg = types.GenerateContentConfig(
         response_mime_type="application/json" if schema else "text/plain",
         response_schema=schema,
+        temperature=0.0,
     )
     models = [get_model()]
     backup = get_backup_model()
@@ -35,25 +38,33 @@ def _call(contents, schema=None):
     for model in models:
         for attempt in range(TRIES_PER_MODEL):
             try:
-                r = client().models.generate_content(model=model, contents=contents, config=cfg)
+                r = client().models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=cfg,
+                )
                 if r.text:
                     return r.text
                 last = RuntimeError("empty response")
             except errors.APIError as e:
                 last = e
                 if e.code not in RETRY_CODES:
-                    break  # retrying this model will not help, go to the next model
-            except Exception as e:  # network problems and similar
+                    break
+            except Exception as e:
                 last = e
+
             if attempt < TRIES_PER_MODEL - 1:
-                wait = 2 * (2 ** attempt) + random.uniform(0, 1)  # about 2s, then 4s
+                wait = 2 * (2 ** attempt) + random.uniform(0, 1)
                 print(f"[retry] {model}: {last}. Waiting {wait:.1f}s")
                 time.sleep(wait)
+
         print(f"[fallback] {model} failed, trying next model")
+
     raise RuntimeError(f"Model call failed: {last}")
 
 
 # ---------- 1. Read the document ----------
+
 TRANSCRIBE = """Transcribe this document exactly as written, in its ORIGINAL language.
 Copy text verbatim. Do not translate, summarize or add anything.
 If part is unreadable, write [unreadable]. Put one sentence or clause per line.
@@ -61,12 +72,16 @@ Start each page with a line exactly like: PAGE 1, PAGE 2, and so on."""
 
 
 def transcribe(file_bytes: bytes, mime: str) -> str:
-    return _call([types.Part.from_bytes(data=file_bytes, mime_type=mime), TRANSCRIBE])
+    return _call([
+        types.Part.from_bytes(data=file_bytes, mime_type=mime),
+        TRANSCRIBE,
+    ])
 
 
 # ---------- 2. Explain the document ----------
+
 class Fact(BaseModel):
-    kind: str                       # deadline | amount | obligation | consequence
+    kind: str
     label: str
     value: str
     evidence_ids: List[str]
@@ -74,17 +89,17 @@ class Fact(BaseModel):
 
 class ChecklistItem(BaseModel):
     task: str
-    due: Optional[str] = None       # timing exactly as the document states it, else null
-    origin: str                     # document | suggestion
+    due: Optional[str] = None
+    origin: str
     evidence_ids: List[str]
 
 
 class Risk(BaseModel):
     clause_type: str
-    clause_says: str                # faithful restatement of the cited lines only
-    why_it_matters: str             # cautious, no new facts
-    suggested_question: Optional[str] = None   # optional, NOT from the document
-    attention: str                  # high | medium | low
+    clause_says: str
+    why_it_matters: str
+    suggested_question: Optional[str] = None
+    attention: str
     evidence_ids: List[str]
 
 
@@ -104,13 +119,71 @@ class Analysis(BaseModel):
     missing: List[Missing]
 
 
-RUBRIC = """RISK RUBRIC (rental agreements): unilateral termination, deposit forfeiture,
-no deposit refund timeline, lock-in with penalty, uncapped rent increase, tenant pays all
-repairs, landlord entry without notice, penalty or fine clauses, auto-renewal, waiver of
-rights, jurisdiction or arbitration, eviction without notice.
-For other documents use the same idea: unusual, one-sided or costly terms.
-MISSING PROTECTIONS to check: deposit return timeline, notice period for both sides,
-rent increase cap or formula, who pays maintenance, notice before landlord entry."""
+RUBRIC = """RISK RUBRIC — identify unusual, one-sided or costly terms.
+
+These rubric items are review cues, not findings. Flag a risk only when
+specific document lines support the concern. A category match alone does
+not establish that a clause is unusual, harmful, or defective.
+
+The categories below are examples grouped by document type.
+Apply ONLY the row that matches the detected document_type.
+If the document is a rental agreement, use the RENTAL AGREEMENT row only.
+If unlisted, use the general idea: unusual, one-sided or costly terms.
+
+RENTAL AGREEMENT: unilateral termination, deposit forfeiture, no deposit
+refund timeline, lock-in with penalty, uncapped rent increase, tenant pays
+all repairs, landlord entry without notice, penalty or fine clauses,
+auto-renewal, waiver of rights, jurisdiction or arbitration, eviction
+without notice.
+
+COLLEGE / SCHOOL NOTICE: short response deadline, mandatory action with
+consequence for non-compliance, fee or penalty amount, eligibility
+conditions that could exclude the reader, disciplinary consequences,
+missing contact for questions.
+
+JOB OFFER / EMPLOYMENT: non-compete or restraint, notice period, probation
+terms, salary deductions or variable-pay conditions, at-will or convenience
+termination, IP ownership assignment, post-termination restrictions,
+training-bond or repayment clauses.
+
+BANK STATEMENT: unexplained fees, overdraft or minimum-balance charges,
+reversal or hold entries, unusually large or repeated transactions,
+ambiguous running balance, missing statement period, disputed-charge
+process absent.
+
+INSURANCE POLICY: exclusions, waiting periods, sub-limits, co-payment,
+claim deadlines, pre-existing condition clauses, cancellation terms,
+renewal conditions.
+
+LOAN / EMI: prepayment penalty, variable or reset interest, late fee,
+default and acceleration clauses, collateral or guarantee terms,
+processing-fee deductions.
+
+BILL / INVOICE: late fee, disconnection or service-stop risk,
+disputed-charge process, tax line items, due date,
+auto-debit or auto-renewal.
+
+GOVERNMENT NOTICE: response deadline, required documents,
+penalty for non-response, appeal or objection window,
+contact or office address.
+
+MISSING PROTECTIONS — strict rules:
+- Flag a missing protection ONLY when the detected document_type is one
+  where that protection is genuinely expected, AND the document's own
+  context makes the absence meaningful.
+- Do NOT flag a standard clause as missing merely because it appears in
+  the rubric list. Absence is not automatically a risk.
+- Never invent a legal requirement. Never say or imply that a clause is
+  legally required.
+- For rental agreements only, the expected protections to consider are:
+  deposit return timeline, notice period for both sides, rent increase
+  cap or formula, who pays maintenance, notice before landlord entry.
+- For other document types, consider a protection as missing only if it
+  is clearly relevant to that type (for example: disputed-charge process
+  for a bank statement, cancellation rights for an insurance policy,
+  contact for questions on a college notice).
+- If you are unsure, return [] rather than guess."""
+
 
 ANALYSE = """You explain official documents to ordinary readers.
 Write summary, labels, values, tasks and explanations in {language}, in simple words.
@@ -155,16 +228,22 @@ FIELDS:
 DOCUMENT:
 {doc}"""
 
+
 SIMPLE = "Use very short sentences and the easiest words possible."
 
 
 def analyse(numbered_doc: str, language: str, simple: bool = False) -> Analysis:
-    prompt = ANALYSE.format(language=language, rubric=RUBRIC,
-                            style=SIMPLE if simple else "", doc=numbered_doc)
+    prompt = ANALYSE.format(
+        language=language,
+        rubric=RUBRIC,
+        style=SIMPLE if simple else "",
+        doc=numbered_doc,
+    )
     return Analysis.model_validate_json(_call(prompt, schema=Analysis))
 
 
 # ---------- 3. Answer questions ----------
+
 class ChatAnswer(BaseModel):
     found: bool
     answer: str
@@ -187,5 +266,9 @@ DOCUMENT:
 
 
 def answer(numbered_doc: str, question: str, language: str) -> ChatAnswer:
-    prompt = CHAT.format(language=language, q=question, doc=numbered_doc)
+    prompt = CHAT.format(
+        language=language,
+        q=question,
+        doc=numbered_doc,
+    )
     return ChatAnswer.model_validate_json(_call(prompt, schema=ChatAnswer))

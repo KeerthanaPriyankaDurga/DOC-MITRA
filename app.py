@@ -1,144 +1,165 @@
 import hashlib
+from pathlib import Path
+
 import streamlit as st
-from core.llm import transcribe, analyse, answer
-from core.evidence import (segment, numbered, ids_valid, cited, numbers_ok,
-                           clean_due, suggestion_ok)
 
-st.set_page_config(page_title="DOC MITRA", layout="wide")
-st.title("DOC MITRA")
-st.caption("Every Document. Clearly Understood.")
-st.info("DOC MITRA provides document explanations for informational purposes only. It does not "
-        "provide legal, financial, or medical advice. Please consult a qualified professional for "
-        "important decisions.")
-st.caption("Privacy: your document is sent to Google's Gemini API to be read and explained. "
-           "This app does not store it, and 'Delete everything' clears it from this session. "
-           "Use sample or made-up documents only.")
+from core.llm import transcribe, analyse
+from core.evidence import segment, numbered, ids_valid, numbers_ok
+from ui.styles import CSS
+from ui.dashboard import render_dashboard
 
-LANGS = {"English": "English", "తెలుగు (Telugu)": "Telugu", "हिन्दी (Hindi)": "Hindi"}
-ABSTAIN = "The document doesn't say."
-GENERIC_Q = "Ask the other party to explain this point clearly, in writing."
+st.set_page_config(page_title="DOC MITRA", page_icon="📄", layout="wide")
+st.markdown(CSS, unsafe_allow_html=True)   # CSS already contains its <style> tags
 
-with st.sidebar:
-    lang_label = st.selectbox("Explain in", list(LANGS))
-    simple = st.toggle("Simple mode (very short sentences)")
-    if st.button("Delete everything"):
-        st.session_state.clear()
-        st.rerun()
+LANGS = {"తెలుగు (Telugu)": "Telugu", "English": "English"}
+SAMPLE_PATH = Path(__file__).parent / "sample_docs" / "sample_rental_agreement.pdf"
+MAX_BYTES = 8 * 1024 * 1024
 
-f = st.file_uploader("Upload a PDF or a photo of a document", type=["pdf", "jpg", "jpeg", "png"])
+ss = st.session_state
+ss.setdefault("cache", {})   # (doc hash, language, simple) -> {"analysis", "check"}
+ss.setdefault("chat", [])
+ss.setdefault("nonce", 0)    # changes widget keys after Delete everything
+ss.setdefault("lang_label", "తెలుగు (Telugu)")
+ss.setdefault("simple", False)
 
-if f and st.button("Explain this document", type="primary"):
-    blob = f.getvalue()
-    if len(blob) > 8 * 1024 * 1024:
-        st.error("File is larger than 8 MB.")
-    else:
-        try:
-            h = hashlib.sha256(blob).hexdigest()
-            if st.session_state.get("hash") != h:
-                with st.spinner("Reading the document..."):
-                    raw = transcribe(blob, f.type)
+
+def verify(a, segs):
+    facts_ok = sum(1 for f in a.facts
+                   if ids_valid(f.evidence_ids, segs) and numbers_ok(f.value, f.evidence_ids, segs))
+    risks_ok = sum(1 for r in a.risks
+                   if ids_valid(r.evidence_ids, segs) and numbers_ok(r.clause_says, r.evidence_ids, segs))
+    return {"facts_ok": facts_ok, "facts": len(a.facts),
+            "risks_ok": risks_ok, "risks": len(a.risks)}
+
+
+def cache_key():
+    return (ss.doc["hash"], LANGS[ss.lang_label], bool(ss.simple))
+
+
+def ensure_analysis():
+    """Call the model only if this (document, language, mode) is not cached yet."""
+    key = cache_key()
+    if key in ss.cache:
+        return
+    st.write(f"Explaining in {ss.lang_label}...")
+    analysis = analyse(ss.doc["num"], LANGS[ss.lang_label], bool(ss.simple))
+    st.write("Checking every fact against its source line...")
+    ss.cache[key] = {"analysis": analysis, "check": verify(analysis, ss.doc["segs"])}
+
+
+def process(blob, mime, name):
+    if not blob:
+        st.warning("The selected file is empty.")
+        return
+    if len(blob) > MAX_BYTES:
+        st.error("This file is larger than 8 MB.")
+        return
+    doc_hash = hashlib.sha256(blob).hexdigest()
+    try:
+        with st.status("Working on your document...", expanded=True) as status:
+            if ss.get("doc", {}).get("hash") != doc_hash:
+                st.write("Reading the pages...")
+                ss.pop("doc", None)
+                ss.cache.clear()
+                ss.chat = []
+                raw = transcribe(blob, mime)
                 segs = segment(raw)
                 if not segs:
-                    st.error("Could not read any text from this file. Try a clearer photo or PDF.")
-                    st.stop()
-                st.session_state.update(hash=h, raw=raw, segs=segs, num=numbered(segs), chat=[])
-            with st.spinner("Explaining..."):
-                st.session_state.analysis = analyse(st.session_state.num, LANGS[lang_label], simple)
-                st.session_state.lang = lang_label
-        except Exception as e:
-            st.error(f"Something went wrong: {e}")
+                    status.update(label="Could not read this file", state="error")
+                    st.error("No text could be read. Try a clearer photo or a PDF.")
+                    return
+                ss.doc = {"hash": doc_hash, "name": name, "raw": raw,
+                          "segs": segs, "num": numbered(segs)}
+            ensure_analysis()
+            status.update(label="Document explanation ready", state="complete", expanded=False)
+    except Exception as e:
+        st.error(f"Something went wrong: {e}")
 
 
-def evidence(ids, value=None):
-    segs = st.session_state.segs
-    if not ids_valid(ids, segs):
-        st.caption("⚠️ no valid source line")
-        return
-    for i, page, txt in cited(ids, segs):
-        st.caption(f"“{txt}”  · page {page}")
-    if value is not None and not numbers_ok(value, ids, segs):
-        st.caption("⚠️ some numbers were not found in the source line, please check the document")
-    else:
-        st.caption("✅ source line found")
-
-
-def suggestion(text):
-    """Show a suggested question only if it adds no numbers/timelines absent from the document."""
-    if not text or not text.strip():
-        return
-    shown = text if suggestion_ok(text, st.session_state.segs) else GENERIC_Q
-    st.caption(f"💡 Suggested question (not from the document): {shown}")
-
-
-if "analysis" in st.session_state:
-    a = st.session_state.analysis
-    segs = st.session_state.segs
-    st.header(a.document_type)
-
-    st.subheader("Summary")
-    st.write(a.summary)
-    if st.session_state.lang != "English":
-        with st.expander("English reference"):
-            st.write(a.summary_english)
-
-    st.subheader("Key facts (from the document)")
-    for x in a.facts:
-        with st.container(border=True):
-            st.markdown(f"**{x.label}** ({x.kind}): {x.value}")
-            evidence(x.evidence_ids, x.value)
-
-    st.subheader("Next steps")
-    for i, c in enumerate(a.checklist):
-        is_doc = c.origin.strip().lower() == "document"
-        due = clean_due(c.due, c.evidence_ids, segs) if is_doc else None
-        label = c.task + (f"  (timing in document: {due})" if due else "")
-        if not is_doc:
-            label = "💡 Suggested: " + label
-        st.checkbox(label, key=f"chk{i}")
-        if is_doc:
-            evidence(c.evidence_ids)
-        else:
-            st.caption("This is a suggestion, not a requirement stated in the document.")
-
-    st.subheader("Worth a closer look")
-    if not a.risks:
-        st.write("No unusual terms found.")
-    for r in a.risks:
-        with st.container(border=True):
-            st.markdown(f"**{r.clause_type}**  (attention: {r.attention})")
-            st.write(f"**What the document says:** {r.clause_says}")
-            if not numbers_ok(r.clause_says, r.evidence_ids, segs):
-                st.caption("⚠️ this summary contains numbers not found in the source line")
-            st.write(f"**Why it may matter:** {r.why_it_matters}")
-            evidence(r.evidence_ids)
-            suggestion(r.suggested_question)
-    if a.missing:
-        st.subheader("Not mentioned in the document")
-        for m in a.missing:
-            st.markdown(f"- **{m.term}**: {m.why_it_matters}")
-            suggestion(m.suggested_question)
-    if any(r.attention.strip().lower() == "high" for r in a.risks):
-        st.warning("Some items need close attention. Consider asking a lawyer or a tenant-rights "
-                   "organisation before signing.")
-
-    with st.expander("Document text as read (quotes are checked against this)"):
-        st.text(st.session_state.raw)
-
-    st.subheader("Ask about this document")
-    for role, msg in st.session_state.chat:
-        with st.chat_message(role):
-            st.markdown(msg)
-    q = st.chat_input("Ask a question about the document")
-    if q:
-        st.session_state.chat.append(("user", q))
-        try:
-            res = answer(st.session_state.num, q, LANGS[st.session_state.lang])
-            if res.found and ids_valid(res.evidence_ids, segs) and res.answer.strip():
-                quotes = "".join(f"\n\n> “{t}” (page {p})" for _, p, t in cited(res.evidence_ids, segs))
-                msg = res.answer + quotes
-            else:
-                msg = ABSTAIN
-        except Exception as e:
-            msg = f"Error: {e}"
-        st.session_state.chat.append(("assistant", msg))
+# ------------------------------------------------------------ header
+c1, c2, c3 = st.columns([5, 1.5, 1.8])
+with c1:
+    st.markdown('<div class="brand">📄 DOC <span>MITRA</span></div>', unsafe_allow_html=True)
+with c2:
+    with st.expander("🔒 Privacy"):
+        st.write("Your document is sent to Google's Gemini API for processing. Extracted text and "
+                 "results are held temporarily in this app's session. This app does not "
+                 "intentionally save a permanent copy. 'Delete everything' clears this app "
+                 "session's document data and results. It cannot control Google's API "
+                 "data-handling practices. Please use sample or fictional documents for demos.")
+with c3:
+    if st.button("Delete everything", use_container_width=True):
+        new_nonce = ss.get("nonce", 0) + 1
+        ss.clear()
+        ss.nonce = new_nonce
         st.rerun()
+
+# ------------------------------------------------------------ landing
+if "doc" not in ss:
+    st.markdown("""
+    <div class="hero">
+      <h1>Every Document. Clearly Understood.</h1>
+      <p>Upload a rental agreement and get a plain-language explanation in Telugu or English,
+         with proof from the document itself.</p>
+    </div>
+    <div class="steps">
+      <div class="step">① Upload</div><div class="step">② Choose language</div>
+      <div class="step">③ Understand</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+left, right = st.columns([3, 2], gap="large")
+with left:
+    input_mode = st.radio("Choose how to provide your document", ["Upload a file", "Use camera"],
+                          horizontal=True, key=f"input_mode_{ss.nonce}")
+    if input_mode == "Upload a file":
+        selected_file = st.file_uploader("Upload a PDF or a photo of a document",
+                                         type=["pdf", "jpg", "jpeg", "png"],
+                                         label_visibility="collapsed", key=f"up_{ss.nonce}")
+    else:
+        selected_file = st.camera_input("Take a photo of a printed page", key=f"cam_{ss.nonce}")
+with right:
+    st.radio("Explain in", list(LANGS), horizontal=True, key="lang_label")
+    st.toggle("Simple mode (very short sentences)", key="simple")
+    go = st.button("Explain this document", type="primary", use_container_width=True)
+    sample = st.button("Try a fictional sample", use_container_width=True)
+    st.caption("PDF, JPG or PNG, up to 8 MB")
+
+if "doc" not in ss:
+    st.markdown("""
+    <div class="trust">
+      <div>✅ Facts linked to source lines</div>
+      <div>✅ Abstains when information is missing</div>
+      <div>✅ Temporary session processing</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+st.markdown('<div class="disclaimer">⚖️ DOC MITRA provides document explanations for informational '
+            'purposes only. It does not provide legal, financial, or medical advice. Please consult '
+            'a qualified professional for important decisions, such as before signing an agreement.'
+            '</div>', unsafe_allow_html=True)
+
+# ------------------------------------------------------------ actions
+if sample:
+    if SAMPLE_PATH.exists():
+        process(SAMPLE_PATH.read_bytes(), "application/pdf", SAMPLE_PATH.name)
+    else:
+        st.error("Sample file not found: sample_docs/sample_rental_agreement.pdf")
+elif go:
+    if selected_file is None:
+        st.warning("Please upload a file or take a photo first.")
+    else:
+        process(selected_file.getvalue(), selected_file.type or "image/jpeg",
+                getattr(selected_file, "name", "camera_capture.jpg"))
+elif "doc" in ss and cache_key() not in ss.cache:
+    # language or simple mode changed for an already-read document
+    try:
+        with st.status("Updating the explanation...", expanded=True) as status:
+            ensure_analysis()
+            status.update(label="Explanation updated", state="complete", expanded=False)
+    except Exception as e:
+        st.error(f"Something went wrong: {e}")
+
+# ------------------------------------------------------------ results
+if "doc" in ss and cache_key() in ss.cache:
+    render_dashboard(ss.cache[cache_key()], LANGS[ss.lang_label])

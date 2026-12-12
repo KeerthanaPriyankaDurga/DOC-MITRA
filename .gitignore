@@ -3,3 +3,18 @@ venv/
 __pycache__/
 *.pyc
 .streamlit/secrets.toml
+# Local test artifacts
+cookies*.txt
+ask*.json
+explain.json
+test.txt
+app_u1_backup.py
+
+# Python cache
+__pycache__/
+*.py[cod]
+# Virtual environment and secrets
+venv/
+.env
+.env.*
+!.env.example
