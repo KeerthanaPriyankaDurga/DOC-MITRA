@@ -308,3 +308,26 @@ a { text-decoration: none; color: inherit; }
   .fact-card, .risk-card { page-break-inside: avoid; border: 1px solid #ddd !important; background: white !important; }
   * { color: black !important; }
 }
+
+/* DOCMITRA_HACKATHON_PATCH_V1 */
+.history-entry { display:flex; align-items:center; gap:3px; padding:6px; border:1px solid var(--slate-200); background:var(--surface-hover); border-radius:8px; }
+.history-open { min-width:0; flex:1; background:none; border:0; color:var(--ink); cursor:pointer; text-align:left; padding:4px; font:inherit; }
+.history-open strong, .history-open small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.history-open strong { font-size:.85rem; }
+.history-open small { color:var(--slate-500); font-size:.7rem; }
+.history-action { flex:none; background:none; border:0; color:var(--slate-500); cursor:pointer; padding:4px; }
+.history-action:hover { color:var(--gold); }
+.history-action .material-symbols-rounded { font-size:17px; }
+#document-language { max-width:150px; color:var(--ink); background:var(--surface); border:1px solid var(--slate-200); border-radius:8px; padding:5px; }
+.workspace-header > div { flex-wrap:wrap; }
+@media print {
+  :root { --bg:#fff; --surface:#fff; --surface-hover:#f5f5f5; --ink:#111; --slate-200:#ccc; --slate-500:#333; --gold:#644b00; --gold-glow:#fff; --rose-light:#fff; --mint-light:#fff; }
+  .risk-quote, .quote-box, .badge, .checklist-item, .disclaimer { background:#fff !important; color:#111 !important; border-color:#bbb !important; box-shadow:none !important; }
+  #insights-pane * { color:#111 !important; text-shadow:none !important; }
+  #insights-pane .risk-quote { border:1px solid #aaa !important; }
+  #insights-pane .badge-high { border:1px solid #b91c1c !important; }
+  #insights-pane .badge-medium { border:1px solid #a16207 !important; }
+  #insights-pane .badge-low { border:1px solid #047857 !important; }
+  .animate-fade-up { animation:none !important; opacity:1 !important; transform:none !important; }
+  .modal-overlay, .view-section:not(.active-view) { display:none !important; }
+}

@@ -1,7 +1,9 @@
 // ---------- chat logic ----------
 async function sendChat() {
     const q = chatInput.value.trim();
-    if (!q || !currentDocId) return;
+    if (!q || !currentDocId || !currentAnalysis || !workspaceView.classList.contains('active-view')) return;
+    const requestDocId = currentDocId, requestEpoch = viewEpoch;
+    const stillCurrent = () => requestDocId === currentDocId && requestEpoch === viewEpoch && workspaceView.classList.contains('active-view');
     
     const langClassMap = { 'Telugu': 'te-text', 'Hindi': 'hi-text', 'Tamil': 'ta-text', 'Kannada': 'kn-text' };
     const langClass = langClassMap[currentLanguage] || '';
@@ -18,25 +20,27 @@ async function sendChat() {
     chatMessages.scrollTop = chatMessages.scrollHeight;
 
     try {
-        const res = await fetch(`/api/documents/${currentDocId}/ask`, {
+        const res = await fetch(`/api/documents/${requestDocId}/ask`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ 
                 question: q, 
                 language: currentLanguage,
-                simple: document.getElementById('simple-mode').checked
+                simple: currentSimple
             })
         });
         const data = await res.json();
         document.getElementById(loadingId)?.remove();
         
+        if (!stillCurrent()) return;
         if (!res.ok) throw new Error(String(data.detail || 'request failed'));
 
         if (data.abstained) {
+            const abstentions = {English: "The document doesn't say.", Telugu: 'ఈ పత్రంలో ఆ విషయం చెప్పలేదు.', Hindi: 'दस्तावेज़ में यह नहीं बताया गया है।', Tamil: 'இந்த ஆவணத்தில் அது குறிப்பிடப்படவில்லை.', Kannada: 'ಈ ದಾಖಲೆಯಲ್ಲಿ ಅದನ್ನು ತಿಳಿಸಿಲ್ಲ.'};
             const note = t('abstainNote');
             chatMessages.insertAdjacentHTML('beforeend',
                 `<div class="msg-bot ${langClass}" style="color: var(--rose); font-style: italic; border-left: 3px solid var(--rose);">
-                    ${esc(data.answer)}
+                    ${esc(abstentions[currentLanguage] || data.answer)}
                     ${note ? `<br><span style="font-size:0.8rem; opacity:0.8;">${esc(note)}</span>` : ''}
                 </div>`);
         } else {
@@ -67,10 +71,11 @@ async function sendChat() {
         }
     } catch (err) {
         document.getElementById(loadingId)?.remove();
+        if (!stillCurrent()) return;
         chatMessages.insertAdjacentHTML('beforeend', `
             <div class="msg-bot" style="color: var(--rose); border-left: 3px solid var(--rose);">
                 <span class="material-symbols-rounded" style="font-size:18px; vertical-align:middle;">error</span> 
-                ${t('failed')}
+                ${esc(err.message === 'Failed to fetch' ? t('failed') : (err.message || t('failed')))}
             </div>`);
     }
     
@@ -118,7 +123,10 @@ async function deleteEverything() {
         const res = await fetch('/api/session', { method: 'DELETE' });
         if (!res.ok) throw new Error('delete failed');
         
-        if (window.currentAudio) window.currentAudio.pause();
+        stopReading();
+        viewEpoch++; currentDocId = null; currentAnalysis = null; evidenceStore = [];
+        document.getElementById('insights-pane').replaceChildren(); chatMessages.replaceChildren();
+        showView('home');
         
         Object.keys(localStorage).forEach(key => {
             if (key.startsWith('docmitra_') || key.startsWith('checklist_')) {
@@ -187,11 +195,6 @@ function initChat() {
         el.addEventListener('click', (e) => { e.preventDefault(); deleteEverything(); })
     );
     
-    const navSet = document.getElementById('nav-settings');
-    if(navSet) navSet.addEventListener('click', (e) => { e.preventDefault(); showView('settings'); });
-    
-    const navWs = document.getElementById('nav-workspace');
-    if(navWs) navWs.addEventListener('click', (e) => { e.preventDefault(); showView('home'); });
 
     if (typeof renderChatIntro === 'function') renderChatIntro();
 }

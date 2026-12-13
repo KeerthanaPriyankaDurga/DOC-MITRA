@@ -27,6 +27,49 @@ let currentTTSLang = 'en-IN';
 let evidenceStore = [];
 window.checklistState = {};
 let currentAnalysis = null;
+// DOCMITRA_HACKATHON_PATCH_V1
+let globalLanguage = 'English';
+let currentSimple = false;
+let viewEpoch = 0;
+const supportedLanguages = ['English', 'Telugu', 'Hindi', 'Tamil', 'Kannada'];
+const normalizeLang = lang => supportedLanguages.includes(lang) ? lang : 'English';
+function readHistory() {
+    try { const data = JSON.parse(localStorage.getItem('docmitra_history') || '[]'); return Array.isArray(data) ? data : []; }
+    catch (_) { return []; }
+}
+function writeHistory(items) { localStorage.setItem('docmitra_history', JSON.stringify(items)); }
+function effectiveLanguage(docId) {
+    const item = readHistory().find(h => h.id === docId);
+    return item && supportedLanguages.includes(item.override) ? item.override : globalLanguage;
+}
+function setGlobalLanguage(lang) {
+    globalLanguage = normalizeLang(lang);
+    localStorage.setItem('docmitra_lang', globalLanguage);
+    const settings = document.getElementById('settings-language');
+    if (settings) settings.value = globalLanguage;
+    renderHistory();
+}
+function updateHistoryItem(docId, updates) {
+    writeHistory(readHistory().map(h => h.id === docId ? {...h, ...updates} : h));
+    renderHistory();
+}
+function clearDocumentLocal(docId) {
+    writeHistory(readHistory().filter(h => h.id !== docId));
+    Object.keys(localStorage).filter(k => k === `checklist_${docId}` || k.startsWith(`checklist_${docId}_`)).forEach(k => localStorage.removeItem(k));
+    renderHistory();
+}
+function activeProcessing(docId, epoch) {
+    return currentDocId === docId && viewEpoch === epoch && processingView.classList.contains('active-view');
+}
+function acceptAnalysis(docId, data, epoch) {
+    if (!activeProcessing(docId, epoch)) return;
+    if (!data.analysis || !supportedLanguages.includes(data.language)) throw new Error('Invalid analysis response');
+    setLang(data.language);
+    currentSimple = Boolean(data.simple);
+    updateHistoryItem(docId, {...(data.name ? {name: data.name} : {}), lang: data.language});
+    showWorkspace(data.analysis);
+}
+
 
 // ---------- TOAST ----------
 window.showToast = function(message, type = 'info') {
@@ -294,7 +337,8 @@ window.toggleLangDropdown = function() {
     langDropdown.classList.toggle('open');
 }
 window.selectLang = function(lang) {
-    setLang(lang);
+    setGlobalLanguage(lang);
+    setLang(globalLanguage);
     langDropdown.classList.remove('open');
     localStorage.setItem('docmitra_lang', lang);
     if (document.getElementById('settings-language')) {
@@ -309,6 +353,8 @@ document.addEventListener('click', (e) => {
 // ---------- Premium Mode Selector ----------
 window.setSimpleMode = function(isSimple) {
     document.getElementById('simple-mode').checked = isSimple;
+    const settingsSimple = document.getElementById('settings-simple');
+    if (settingsSimple) settingsSimple.checked = isSimple;
     document.querySelectorAll('.mode-option').forEach(o => {
         o.classList.toggle('active', o.getAttribute('data-mode') === (isSimple ? 'simple' : 'normal'));
     });
@@ -325,53 +371,54 @@ window.addEventListener('popstate', () => {
 
 // ---------- Navigation ----------
 window.showView = function(viewId) {
+    if (viewId === 'home' || viewId === 'settings') {
+        viewEpoch++;
+        setLang(globalLanguage);
+    }
+    stopReading();
+    evidenceModal.style.display = 'none';
+    document.getElementById('compare-modal').style.display = 'none';
     document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active-view'));
     const target = document.getElementById(viewId + '-view');
-    if(target) target.classList.add('active-view');
-    
+    if (target) target.classList.add('active-view');
     document.querySelectorAll('.side-nav a').forEach(el => el.classList.remove('active'));
-    if (viewId === 'home') { const el = document.getElementById('nav-workspace'); if(el) el.classList.add('active'); }
-    if (viewId === 'settings') { 
-        const el = document.getElementById('nav-settings'); 
-        if(el) el.classList.add('active'); 
-        const settLang = document.getElementById('settings-language');
-        if(settLang) settLang.value = currentLanguage;
+    const nav = document.getElementById(viewId === 'settings' ? 'nav-settings' : 'nav-workspace');
+    if (nav) nav.classList.add('active');
+    if (viewId === 'settings') {
+        const settings = document.getElementById('settings-language');
+        if (settings) settings.value = globalLanguage;
     }
-    
-    if (viewId !== 'home') {
-        history.pushState({ view: viewId }, '', '#' + viewId);
-    }
+    const hash = viewId === 'home' ? '' : '#' + viewId;
+    if (location.hash !== hash) history.replaceState({view: viewId}, '', location.pathname + location.search + hash);
 }
-
+window.openWorkspace = function() {
+    if (currentDocId && readHistory().some(h => h.id === currentDocId)) loadHistoryDoc(currentDocId);
+    else showView('home');
+};
 window.updateSettingsLang = function(lang) {
-    setLang(lang);
-    if (document.getElementById('settings-language')) document.getElementById('settings-language').value = lang;
-    localStorage.setItem('docmitra_lang', lang);
-    if (currentDocId && currentAnalysis) explainAgain(currentDocId, lang);
-}
-
-window.updateSettingsSimple = function(isChecked) { setSimpleMode(isChecked); }
-
-async function explainAgain(docId, lang) {
-    workspaceView.classList.remove('active-view');
-    processingView.classList.add('active-view');
-    processingView.innerHTML = `<div style="text-align:center; margin-top:100px;">
-        <div class="icon-circle animate-pulse" style="width:80px;height:80px; margin:0 auto 24px; background:var(--gold-glow);">
-            <span class="material-symbols-rounded" style="font-size:40px; color:var(--gold);">translate</span>
-        </div>
-        <h2 class="animate-fade-up">${t('analysing')}</h2>
-    </div>`;
+    setGlobalLanguage(lang);
+    setLang(globalLanguage);
+    // Settings stays visible. Inherited documents are refreshed when reopened.
+};
+window.updateSettingsSimple = function(isChecked) { setSimpleMode(isChecked); };
+window.setDocumentLanguage = function(lang) {
+    if (!currentDocId || !currentAnalysis) return;
+    if (lang && !supportedLanguages.includes(lang)) return;
+    updateHistoryItem(currentDocId, {override: lang || null});
+    loadHistoryDoc(currentDocId);
+};
+async function explainAgain(docId, lang, epoch, simple) {
     try {
         const res = await fetch(`/api/documents/${docId}/explain`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ language: lang, simple: document.getElementById('simple-mode').checked })
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({language: lang, simple: simple})
         });
         const data = await res.json();
-        if (data.status === 'ready') showWorkspace(data.analysis);
-        else { showToast("Translation failed", 'error'); showView('home'); }
+        if (!activeProcessing(docId, epoch)) return;
+        if (!res.ok || data.status !== 'ready') throw new Error(data.detail || 'Translation failed');
+        acceptAnalysis(docId, data, epoch);
     } catch (e) {
-        showToast("Connection error", 'error'); showView('home');
+        if (activeProcessing(docId, epoch)) showProcessError(e.message || t('failed'));
     }
 }
 
@@ -445,11 +492,13 @@ uploadForm.addEventListener('submit', async (e) => {
     if (!selectedFile) return;
     submitBtn.textContent = t('uploading');
     submitBtn.disabled = true;
-    if (window.currentAudio) window.currentAudio.pause();
-
+    stopReading();
+    const uploadEpoch = ++viewEpoch;
+    const uploadFile = selectedFile;
+    const uploadLang = globalLanguage;
     const formData = new FormData();
-    formData.append('file', selectedFile);
-    formData.append('language', currentLanguage);
+    formData.append('file', uploadFile);
+    formData.append('language', uploadLang);
     formData.append('simple', document.getElementById('simple-mode').checked);
     formData.append('consent', document.getElementById('consent-check').checked ? 'true' : 'false');
 
@@ -461,11 +510,13 @@ uploadForm.addEventListener('submit', async (e) => {
             throw new Error(msg);
         }
         const data = await res.json();
+        saveToHistory(data.doc_id, uploadFile.name, uploadLang);
+        if (viewEpoch !== uploadEpoch) { resetSubmit(); return; }
         currentDocId = data.doc_id;
-        saveToHistory(data.doc_id, selectedFile.name, currentLanguage);
-        
-        homeView.classList.remove('active-view');
-        processingView.classList.add('active-view');
+        currentAnalysis = null;
+        setLang(uploadLang);
+        showView('processing');
+        resetSubmit();
         processingView.innerHTML = `
             <div style="text-align:center; margin-top:100px;">
                 <div class="icon-circle animate-pulse" style="width:80px;height:80px; margin:0 auto 24px; background:var(--gold-glow);">
@@ -485,54 +536,118 @@ function showProcessError(msg) {
     processingView.innerHTML = `<h2 style="color: var(--rose); text-align:center; margin-top:100px;">${t('error')}</h2><p style="text-align:center;">${esc(msg)}</p><button class="btn btn-primary" style="margin:20px auto; display:block;" onclick="window.location.reload()">${t('tryAgain')}</button>`;
 }
 
-function pollStatus(docId) {
-    const stageText = document.getElementById('process-stage');
-    const interval = setInterval(async () => {
+function pollStatus(docId, epoch = viewEpoch) {
+    async function tick() {
+        if (!activeProcessing(docId, epoch)) return;
         try {
             const res = await fetch(`/api/documents/${docId}`);
             const data = await res.json();
-            if (data.stage === 'transcribing') stageText.textContent = t('transcribing');
-            else if (data.stage === 'analysing') stageText.textContent = t('analysing');
-            else if (data.stage === 'validating') stageText.textContent = t('validating');
+            if (!activeProcessing(docId, epoch)) return;
+            if (!res.ok) throw new Error(data.detail || 'Document not found');
+            const stage = document.getElementById('process-stage');
+            if (stage) stage.textContent = t(data.stage === 'transcribing' ? 'transcribing' : data.stage === 'validating' ? 'validating' : 'analysing');
             if (data.status === 'ready') {
-                clearInterval(interval);
-                currentAnalysis = data.analysis;
-                showWorkspace(data.analysis);
-            } else if (data.status === 'error') {
-                clearInterval(interval);
-                showProcessError(data.error_message);
-            }
+                const lang = effectiveLanguage(docId);
+                const simple = document.getElementById('simple-mode').checked;
+                if (data.language !== lang || Boolean(data.simple) !== simple) await explainAgain(docId, lang, epoch, simple);
+                else acceptAnalysis(docId, data, epoch);
+            } else if (data.status === 'error') showProcessError(data.error_message);
+            else setTimeout(tick, 3000);
         } catch (err) {
-            clearInterval(interval);
-            showProcessError(t('lostConn'));
+            if (activeProcessing(docId, epoch)) showProcessError(err.message || t('lostConn'));
         }
-    }, 3000);
+    }
+    setTimeout(tick, 1000);
 }
 
 // ---------- TTS ----------
-window.speakText = function(text, btnElement) {
-    if (window.currentAudio) { window.currentAudio.pause(); window.currentAudio.currentTime = 0; }
-    const langCode = currentTTSLang.split('-')[0];
-    const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}&lang=${langCode}`);
-    window.currentAudio = audio;
-    if (btnElement) {
-        const orig = btnElement.innerHTML;
-        const restore = () => { btnElement.innerHTML = orig; btnElement.onclick = () => speakText(text, btnElement); };
-        audio.onplay = () => {
-            btnElement.innerHTML = '<span class="material-symbols-rounded">volume_off</span> ' + t('stop');
-            btnElement.onclick = (e) => { e.preventDefault(); audio.pause(); restore(); };
-        };
-        audio.onended = restore;
-        audio.onerror = () => { restore(); showToast(t('audioFail'), 'error'); };
+let speechRun = null;
+function stopReading() {
+    const run = speechRun;
+    speechRun = null;
+    if (run) {
+        run.controller.abort();
+        if (run.audio) { run.audio.pause(); run.audio.removeAttribute('src'); run.audio.load(); }
+        if (run.finish) run.finish();
+        if (run.url) URL.revokeObjectURL(run.url);
+        if (run.btn) { run.btn.innerHTML = run.html; run.btn.onclick = run.originalClick; }
     }
-    audio.play().catch(() => showToast(t('audioFail'), 'error'));
+    window.currentAudio = null;
 }
+function speechChunks(text) {
+    const chunks = [];
+    let remaining = String(text || '').trim();
+    while (remaining.length > 900) {
+        let split = Math.max(remaining.lastIndexOf(' ', 900), remaining.lastIndexOf('\n', 900));
+        if (split < 100) split = 900;
+        // Avoid splitting a UTF-16 surrogate pair.
+        if (/[\uD800-\uDBFF]/.test(remaining[split - 1])) split--;
+        chunks.push(remaining.slice(0, split).trim());
+        remaining = remaining.slice(split).trim();
+    }
+    if (remaining) chunks.push(remaining);
+    return chunks;
+}
+window.speakText = async function(text, btn) {
+    if (speechRun && speechRun.btn === btn) { stopReading(); return; }
+    stopReading();
+    const chunks = speechChunks(text);
+    if (!chunks.length) return;
+    const run = {btn, html: btn?.innerHTML, originalClick: btn?.onclick,
+        controller: new AbortController(), lang: currentTTSLang.split('-')[0], audio: null, url: null, finish: null};
+    speechRun = run;
+    if (btn) {
+        btn.innerHTML = '<span class="material-symbols-rounded">volume_off</span> ' + t('stop');
+        btn.onclick = e => { e.preventDefault(); stopReading(); };
+    }
+    try {
+        for (const chunk of chunks) {
+            if (speechRun !== run) return;
+            const res = await fetch('/api/tts', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({text: chunk, lang: run.lang}), signal: run.controller.signal});
+            if (!res.ok) throw new Error('Audio request failed');
+            const blob = await res.blob();
+            if (speechRun !== run) return;
+            run.url = URL.createObjectURL(blob);
+            run.audio = new Audio(run.url);
+            window.currentAudio = run.audio;
+            await new Promise((resolve, reject) => {
+                run.finish = resolve;
+                run.audio.onended = resolve;
+                run.audio.onerror = () => reject(new Error('Audio playback failed'));
+                run.audio.play().catch(reject);
+            });
+            if (speechRun !== run) return;
+            URL.revokeObjectURL(run.url);
+            run.url = null;
+        }
+    } catch (err) {
+        if (speechRun === run && err.name !== 'AbortError') showToast(t('audioFail'), 'error');
+    } finally { if (speechRun === run) stopReading(); }
+};
+window.readWorkspace = function(btn) {
+    const a = currentAnalysis;
+    if (!a) return;
+    const join = parts => parts.filter(Boolean).join('. ');
+    const questions = [...new Set([...(a.risks || []), ...(a.missing || [])].map(r => r.suggested_question).filter(Boolean))];
+    const sections = [
+        join([t('summary'), a.summary]),
+        join([t('facts'), ...(a.facts || []).map(f => join([tk('kinds', f.kind), f.label, f.value]))]),
+        join([t('risks'), ...(a.risks || []).map(r => join([r.clause_type, tk('att', r.attention), r.clause_says, r.why_it_matters]))]),
+        join([t('missingTitle'), ...(a.missing || []).map(m => join([m.term, m.why_it_matters]))]),
+        join([t('beforeSign'), ...questions]),
+        join([t('checklist'), ...(a.checklist || []).map(c => join([c.task, c.due, c.origin === 'suggestion' ? t('aiSuggestion') : '']))]),
+        t('disclaimer')
+    ];
+    speakText(sections.join('\n'), btn);
+};
 
 // ---------- Workspace ----------
 window.showWorkspace = function(analysis) {
     currentAnalysis = analysis;
-    processingView.classList.remove('active-view');
-    workspaceView.classList.add('active-view');
+    showView('workspace');
+    const selector = document.getElementById('document-language');
+    if (selector) selector.value = readHistory().find(h => h.id === currentDocId)?.override || '';
     evidenceStore = [];
     
     const langClassMap = { 'Telugu': 'te-text', 'Hindi': 'hi-text', 'Tamil': 'ta-text', 'Kannada': 'kn-text' };
@@ -615,8 +730,8 @@ window.showWorkspace = function(analysis) {
 
     // FACTS
     const factsHtml = (analysis.facts || []).map(f => {
-        const isDeadline = (f.kind || '').toLowerCase() === 'deadline' || /20[2-3][0-9]/.test(f.value || '');
-        const calBtn = isDeadline ? `<button onclick="event.stopPropagation(); addToCalendar('${esc(f.value).replace(/'/g, "\\'")}','${esc(f.label).replace(/'/g, "\\'")}')" style="background:none;border:none;cursor:pointer;color:var(--gold);font-size:0.75rem;display:flex;align-items:center;gap:2px;margin-top:8px;"><span class="material-symbols-rounded" style="font-size:14px;">calendar_month</span> ${t('addCal')}</button>` : '';
+        const isDeadline = f.verified && (f.kind || '').toLowerCase() === 'deadline';
+        const calBtn = isDeadline ? `<button type="button" data-date="${esc(f.value)}" data-title="${esc(f.label)}" onclick="event.stopPropagation(); addToCalendar(this.dataset.date, this.dataset.title)" style="background:none;border:none;cursor:pointer;color:var(--gold);font-size:0.75rem;display:flex;align-items:center;gap:2px;margin-top:8px;"><span class="material-symbols-rounded" style="font-size:14px;">calendar_month</span> ${t('addCal')}</button>` : '';
         const ev = f.evidence && f.evidence[0];
         let clickAttr = '';
         if (ev) {
@@ -664,7 +779,7 @@ window.showWorkspace = function(analysis) {
     // CHECKLIST
     const totalTasks = (analysis.checklist || []).length;
     let doneTasks = 0;
-    const checklistKey = `checklist_${currentDocId}`;
+    const checklistKey = `checklist_${currentDocId}_${currentLanguage}_${currentSimple}`;
     const savedChecklist = JSON.parse(localStorage.getItem(checklistKey) || '{}');
     
     const checklistHtml = (analysis.checklist || []).map((c, idx) => {
@@ -733,7 +848,7 @@ window.showWorkspace = function(analysis) {
                 <button class="btn btn-primary" onclick="window.open('https://wa.me/?text=${waText}', '_blank')" style="background: #25D366; color: white; border: none;">
                     <span class="material-symbols-rounded">chat</span> ${t('shareWA')}
                 </button>
-                <button class="btn btn-ghost" onclick="navigator.clipboard.writeText(\`${questions.join('\\n')}\`); showToast('Copied', 'success');">
+                <button class="btn btn-ghost" data-copy="${esc(questions.join('\n'))}" onclick="navigator.clipboard.writeText(this.dataset.copy).then(() => showToast('Copied', 'success')).catch(() => showToast('Copy failed', 'error'))">
                     <span class="material-symbols-rounded">content_copy</span> ${t('copyQ')}
                 </button>
             </div>
@@ -746,7 +861,7 @@ window.showWorkspace = function(analysis) {
         <div class="card animate-fade-up" style="margin-bottom: 24px;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
                 <h2 class="section-title" style="margin:0;">📋 ${t('summary')}</h2>
-                <button class="tts-btn" onclick="speakText(document.getElementById('summary-text').innerText, this)">
+                <button class="tts-btn" onclick="readWorkspace(this)">
                     <span class="material-symbols-rounded">volume_up</span> ${t('readAloud')}
                 </button>
             </div>
@@ -816,8 +931,16 @@ window.addToCalendar = function(dateStr, title) {
         const month = parseInt(dmyMatch[2]) - 1;
         const year = parseInt(dmyMatch[3]);
         targetDate = new Date(year, month, day);
+        if (targetDate.getFullYear() !== year || targetDate.getMonth() !== month || targetDate.getDate() !== day) targetDate = null;
     } else {
-        targetDate = new Date(cleanStr);
+        const iso = cleanStr.match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/);
+        if (iso) {
+            const y = Number(iso[1]), m = Number(iso[2]) - 1, d = Number(iso[3]);
+            targetDate = new Date(y, m, d);
+            if (targetDate.getFullYear() !== y || targetDate.getMonth() !== m || targetDate.getDate() !== d) targetDate = null;
+        } else if (/\b[0-9]{4}\b/.test(cleanStr) && /[a-zA-Z]{3}/.test(cleanStr)) {
+            targetDate = new Date(cleanStr);
+        }
     }
 
     if (!targetDate || isNaN(targetDate.getTime())) { 
@@ -834,13 +957,15 @@ window.addToCalendar = function(dateStr, title) {
     end.setDate(end.getDate() + 1);
     const dtEnd = `${end.getFullYear()}${String(end.getMonth()+1).padStart(2,'0')}${String(end.getDate()).padStart(2,'0')}`;
 
+    const icsEscape = value => String(value ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
     const icsContent = [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//DOC MITRA//EN", "CALSCALE:GREGORIAN",
-        "BEGIN:VEVENT", `UID:${Date.now()}@docmitra.com`, `DTSTAMP:${dtDate}T000000Z`,
-        `DTSTART;VALUE=DATE:${dtDate}`, `DTEND;VALUE=DATE:${dtEnd}`, `SUMMARY:${title}`,
-        `DESCRIPTION:Deadline: ${dateStr}`,
-        "BEGIN:VALARM", "TRIGGER:-P1D", "ACTION:DISPLAY", `DESCRIPTION:Reminder: ${title}`, "END:VALARM",
-        "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", `DESCRIPTION:Reminder: ${title}`, "END:VALARM",
+        "BEGIN:VEVENT", `UID:${Date.now()}@docmitra.com`, `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${dtDate}`, `DTEND;VALUE=DATE:${dtEnd}`, `SUMMARY:${icsEscape(title)}`,
+        `DESCRIPTION:${icsEscape("Deadline: " + dateStr)}`,
+        "BEGIN:VALARM", "TRIGGER:-P1D", "ACTION:DISPLAY", `DESCRIPTION:${icsEscape("Reminder: " + title)}`, "END:VALARM",
+        "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", `DESCRIPTION:${icsEscape("Reminder: " + title)}`, "END:VALARM",
         "END:VEVENT", "END:VCALENDAR"
     ].join("\r\n");
     
@@ -856,57 +981,104 @@ window.addToCalendar = function(dateStr, title) {
 
 // ---------- History ----------
 window.saveToHistory = function(docId, fileName, lang) {
-    let history = JSON.parse(localStorage.getItem('docmitra_history') || '[]');
-    history = history.filter(h => h.id !== docId);
-    history.unshift({ id: docId, name: fileName || 'Document', lang: lang, date: new Date().toLocaleDateString() });
-    if (history.length > 5) history.pop();
-    localStorage.setItem('docmitra_history', JSON.stringify(history));
+    const items = readHistory().filter(h => h.id !== docId);
+    items.unshift({id: docId, name: fileName || 'Document', lang, override: null, date: new Date().toLocaleDateString()});
+    writeHistory(items);
     renderHistory();
-}
-
+};
 function renderHistory() {
     const list = document.getElementById('history-list');
     if (!list) return;
-    let history = JSON.parse(localStorage.getItem('docmitra_history') || '[]');
-    if (history.length === 0) {
-        list.innerHTML = `<p style="font-size:0.8rem; color:var(--slate-500);">No recent docs</p>`;
-        return;
+    list.replaceChildren();
+    const items = readHistory();
+    if (!items.length) { const p = document.createElement('p'); p.textContent = 'No recent docs'; list.append(p); return; }
+    for (const h of items) {
+        const row = document.createElement('div');
+        row.className = 'history-entry';
+        const open = document.createElement('button');
+        open.type = 'button'; open.className = 'history-open';
+        const name = document.createElement('strong'); name.textContent = h.name;
+        const meta = document.createElement('small'); meta.textContent = `${h.date} • ${effectiveLanguage(h.id)}`;
+        open.append(name, meta); open.onclick = () => loadHistoryDoc(h.id);
+        const action = (icon, label, handler) => {
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'history-action';
+            b.title = label; b.setAttribute('aria-label', label);
+            const span = document.createElement('span'); span.className = 'material-symbols-rounded'; span.textContent = icon;
+            b.append(span); b.onclick = handler; return b;
+        };
+        row.append(open, action('edit', 'Rename document', () => renameHistoryDoc(h.id)), action('delete', 'Delete document', () => deleteHistoryDoc(h.id)));
+        list.append(row);
     }
-    list.innerHTML = history.map(h => `
-        <div onclick="loadHistoryDoc('${h.id}', '${h.lang}')" style="cursor:pointer; padding:10px; border-radius:8px; background:var(--surface-hover); border:1px solid var(--slate-200); transition:all 0.2s;">
-            <div style="font-size:0.85rem; font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(h.name)}</div>
-            <div style="font-size:0.7rem; color:var(--slate-500);">${h.date} • ${h.lang}</div>
-        </div>
-    `).join('');
 }
-
-window.loadHistoryDoc = async function(docId, lang) {
-    currentDocId = docId;
+window.renameHistoryDoc = async function(docId) {
+    const item = readHistory().find(h => h.id === docId);
+    if (!item) return;
+    const entered = prompt('Rename document', item.name);
+    if (entered === null) return;
+    const name = entered.trim();
+    if (!name || name.length > 150) { showToast('Use a name of 1 to 150 characters.', 'error'); return; }
+    try {
+        const res = await fetch(`/api/documents/${docId}`, {method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({name})});
+        if (res.status === 404) { clearDocumentLocal(docId); throw new Error('Document no longer exists. Upload it again.'); }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Rename failed');
+        updateHistoryItem(docId, {name: data.name});
+        showToast('Document renamed', 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+};
+window.deleteHistoryDoc = async function(docId) {
+    if (!confirm('Delete this document? This cannot be undone.')) return;
+    try {
+        const res = await fetch(`/api/documents/${docId}`, {method:'DELETE'});
+        if (!res.ok && res.status !== 404) throw new Error('Delete failed');
+        clearDocumentLocal(docId);
+        if (currentDocId === docId) {
+            stopReading(); currentDocId = null; currentAnalysis = null; evidenceStore = [];
+            document.getElementById('insights-pane').replaceChildren();
+            chatInput.value = ''; chatMessages.replaceChildren();
+            evidenceModal.style.display = 'none';
+            document.getElementById('modal-quote').textContent = '';
+            document.getElementById('compare-content').replaceChildren();
+            document.getElementById('compare-modal').style.display = 'none';
+            showView('home');
+        }
+        showToast('Document deleted', 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+};
+window.loadHistoryDoc = async function(docId) {
+    const epoch = ++viewEpoch;
+    currentDocId = docId; currentAnalysis = null; evidenceStore = [];
+    chatInput.value = ''; chatMessages.replaceChildren();
+    const lang = effectiveLanguage(docId);
+    const simple = document.getElementById('simple-mode').checked;
     setLang(lang);
-    homeView.classList.remove('active-view');
-    workspaceView.classList.remove('active-view');
-    processingView.classList.add('active-view');
-    processingView.innerHTML = `<div style="text-align:center; margin-top:100px;"><h2>Loading...</h2></div>`;
+    showView('processing');
+    processingView.innerHTML = `<div style="text-align:center;margin-top:100px;"><h2>${t('reading')}</h2><p id="process-stage"></p></div>`;
     try {
         const res = await fetch(`/api/documents/${docId}`);
         const data = await res.json();
-        if (data.status === 'ready') {
-            currentAnalysis = data.analysis;
-            showWorkspace(data.analysis);
-        } else {
-            showToast("Session expired. Upload again.", 'error');
-            window.location.reload();
+        if (!activeProcessing(docId, epoch)) return;
+        if (res.status === 404) {
+            clearDocumentLocal(docId); currentDocId = null; showView('home');
+            showToast('Session expired. Upload again.', 'error'); return;
         }
-    } catch (e) {
-        showToast("Connection error.", 'error');
-        window.location.reload();
+        if (!res.ok) throw new Error(data.detail || 'Could not open document');
+        if (data.status === 'ready') {
+            if (data.name) updateHistoryItem(docId, {name: data.name});
+            if (data.language === lang && Boolean(data.simple) === simple) acceptAnalysis(docId, data, epoch);
+            else await explainAgain(docId, lang, epoch, simple);
+        } else if (data.status === 'processing') pollStatus(docId, epoch);
+        else throw new Error(data.error_message || 'Document processing failed');
+    } catch (err) {
+        if (activeProcessing(docId, epoch)) showProcessError(err.message || t('failed'));
     }
-}
+};
 
 // ---------- Compare ----------
 window.compareDocument = async function(event) {
     const file = event.target.files[0];
     if (!file || !currentDocId) return;
+    const compareEpoch = viewEpoch, compareDocId = currentDocId;
     document.getElementById('compare-modal').style.display = 'flex';
     document.getElementById('compare-content').innerHTML = '<div class="animate-pulse">Comparing...</div>';
     
@@ -918,7 +1090,8 @@ window.compareDocument = async function(event) {
         const res = await fetch('/api/compare', { method: 'POST', body: formData });
         const data = await res.json();
         
-        if (data.detail) throw new Error(data.detail);
+        if (compareEpoch !== viewEpoch || compareDocId !== currentDocId) return;
+        if (!res.ok || data.detail) throw new Error(data.detail || "Comparison failed");
         
         const list = document.createElement('ul');
         list.style.marginLeft = '20px';
@@ -939,6 +1112,7 @@ window.compareDocument = async function(event) {
         container.appendChild(list);
         
     } catch (err) {
+        if (compareEpoch !== viewEpoch || compareDocId !== currentDocId) return;
         document.getElementById('compare-content').innerHTML = `<span style="color:var(--rose)">Error: ${esc(err.message)}</span>`;
     }
 }
@@ -947,7 +1121,8 @@ window.compareDocument = async function(event) {
 function initApp() {
     const savedLang = localStorage.getItem('docmitra_lang') || 'English';
     const savedSimple = localStorage.getItem('docmitra_simple') === 'true';
-    setLang(savedLang);
+    setGlobalLanguage(savedLang);
+    setLang(globalLanguage);
     if (document.getElementById('settings-language')) document.getElementById('settings-language').value = savedLang;
     if (document.getElementById('settings-simple')) document.getElementById('settings-simple').checked = savedSimple;
     setSimpleMode(savedSimple);

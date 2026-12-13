@@ -115,7 +115,7 @@ def _set_stage(sid, doc_id, stage, status=None, error_message=None):
 # ---------------------------------------------------------------- safe errors
 def _safe_error(e: Exception) -> str:
     name = type(e).__name__
-    if "APIError" in name or "ServiceUnavailable" in name or "RateLimit" in name:
+    if "APIError" in name or "ServiceUnavailable" in name or "RateLimit" in name or (isinstance(e, RuntimeError) and str(e).startswith("Model call failed:")):
         return "The AI model is busy right now. Please try again in a moment."
     if isinstance(e, (ConnectionError, TimeoutError, OSError)):
         return "A network problem occurred while processing. Please try again."
@@ -228,6 +228,13 @@ class AskBody(BaseModel):
     language: str = "English"
     simple: bool = False
 
+class RenameBody(BaseModel):
+    name: str
+
+class TTSBody(BaseModel):
+    text: str
+    lang: str = "en"
+
 class ExplainBody(BaseModel):
     language: str
     simple: bool = False
@@ -249,6 +256,14 @@ def text_to_speech(text: str, lang: str = "en"):
         return StreamingResponse(audio_io, media_type="audio/mpeg")
     except Exception as e:
         raise HTTPException(status_code=500, detail="Audio generation failed")
+
+@app.post("/api/tts")
+def text_to_speech_post(body: TTSBody):
+    if not body.text.strip() or len(body.text) > 5000:
+        raise HTTPException(status_code=400, detail="Invalid audio text length.")
+    if body.lang.split('-')[0] not in {"en", "te", "hi", "ta", "kn"}:
+        raise HTTPException(status_code=400, detail="Unsupported language.")
+    return text_to_speech(body.text, body.lang)
 
 @app.post("/api/documents")
 def upload_document(
@@ -291,8 +306,8 @@ def get_document(doc_id: str, request: Request):
             cache_key = (doc.hash, doc.language, bool(doc.simple))
             entry = doc.cache.get(cache_key)
             if entry is not None:
-                return {"status": "ready", "stage": "ready", "language": doc.language, "simple": bool(doc.simple), "analysis": _serialize_analysis(entry["analysis"], entry["check"], doc.segs)}
-        return {"status": doc.status, "stage": doc.stage, "error_message": doc.error_message, "language": doc.language, "simple": bool(doc.simple)}
+                return {"status": "ready", "stage": "ready", "name": doc.name, "language": doc.language, "simple": bool(doc.simple), "analysis": _serialize_analysis(entry["analysis"], entry["check"], doc.segs)}
+        return {"status": doc.status, "stage": doc.stage, "error_message": doc.error_message, "name": doc.name, "language": doc.language, "simple": bool(doc.simple)}
 
 @app.post("/api/documents/{doc_id}/explain")
 def explain_document(doc_id: str, body: ExplainBody, request: Request):
@@ -300,10 +315,12 @@ def explain_document(doc_id: str, body: ExplainBody, request: Request):
     if session is None: raise HTTPException(status_code=404, detail="Document not found.")
     doc = _require_doc(session, doc_id)
     with session.lock:
-        if doc.segs is None or doc.num is None: raise HTTPException(status_code=409, detail="Document has not been read yet.")
+        if doc.status != "ready" or doc.segs is None or doc.num is None: raise HTTPException(status_code=409, detail="Document has not been read yet.")
         cache_key = (doc.hash, body.language, bool(body.simple))
         cached = doc.cache.get(cache_key)
         if cached is not None:
+            doc.language = body.language
+            doc.simple = bool(body.simple)
             return {"status": "ready", "stage": "ready", "language": body.language, "simple": bool(body.simple), "analysis": _serialize_analysis(cached["analysis"], cached["check"], doc.segs)}
         num = doc.num
     try: analysis = analyse(num, body.language, bool(body.simple))
@@ -386,6 +403,32 @@ Language: {doc1.language}.
         return {"comparison": data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=_safe_error(e))
+
+# DOCMITRA_HACKATHON_PATCH_V1: document operations are scoped to the session.
+@app.patch("/api/documents/{doc_id}")
+def rename_document(doc_id: str, body: RenameBody, request: Request):
+    _, session = _load_session(request)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    name = body.name.strip()
+    if not name or len(name) > 150 or any(ord(c) < 32 for c in name):
+        raise HTTPException(status_code=400, detail="Use a name of 1 to 150 characters.")
+    with session.lock:
+        doc = session.documents.get(doc_id)
+        if doc is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        doc.name = name
+    return {"doc_id": doc_id, "name": name}
+
+@app.delete("/api/documents/{doc_id}")
+def delete_document(doc_id: str, request: Request):
+    _, session = _load_session(request)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    with session.lock:
+        if session.documents.pop(doc_id, None) is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+    return {"doc_id": doc_id, "deleted": True}
 
 @app.delete("/api/session")
 def delete_session(request: Request, response: Response):

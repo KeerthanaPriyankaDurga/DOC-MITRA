@@ -39,8 +39,8 @@
 
       <div class="nav-scroll-area">
         <nav class="side-nav">
-          <a href="#" id="nav-workspace" class="active" onclick="showView('home')"><span class="material-symbols-rounded">space_dashboard</span> <span data-i18n="navWorkspace">Workspace</span></a>
-          <a href="#" id="nav-settings" onclick="showView('settings')"><span class="material-symbols-rounded">settings</span> <span data-i18n="navSettings">Settings</span></a>
+          <a href="#" id="nav-workspace" class="active" onclick="event.preventDefault(); openWorkspace()"><span class="material-symbols-rounded">space_dashboard</span> <span data-i18n="navWorkspace">Workspace</span></a>
+          <a href="#" id="nav-settings" onclick="event.preventDefault(); showView('settings')"><span class="material-symbols-rounded">settings</span> <span data-i18n="navSettings">Settings</span></a>
         </nav>
 
         <div style="margin-top: 24px;">
@@ -181,6 +181,16 @@
             </button>
             <h1 style="font-size: 1.5rem; color: var(--gold); font-family: var(--font-serif); margin: 0;" data-i18n="navWorkspace">Workspace</h1>
             <div style="display: flex; gap: 12px;">
+                <select id="document-language" aria-label="Document language" title="Document language" onchange="setDocumentLanguage(this.value)">
+                    <option value="">Use app language</option>
+                    <option value="English">English</option>
+                    <option value="Telugu">తెలుగు</option>
+                    <option value="Hindi">हिन्दी</option>
+                    <option value="Tamil">தமிழ்</option>
+                    <option value="Kannada">ಕನ್ನಡ</option>
+                </select>
+                <button class="btn btn-ghost" onclick="renameHistoryDoc(currentDocId)" title="Rename document" aria-label="Rename document"><span class="material-symbols-rounded">edit</span></button>
+                <button class="btn btn-ghost" onclick="deleteHistoryDoc(currentDocId)" title="Delete document" aria-label="Delete document"><span class="material-symbols-rounded">delete</span></button>
                 <button class="btn btn-ghost" onclick="window.print()">
                     <span class="material-symbols-rounded">download</span> <span data-i18n="exportBtn">Export</span>
                 </button>
@@ -230,7 +240,7 @@
       <!-- Settings View -->
       <div id="settings-view" class="view-section animate-fade-up">
         <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 24px;">
-            <button class="btn btn-ghost" onclick="showView('home')" style="padding: 8px; border-radius: 50%; border: 1px solid var(--slate-200);" title="Back">
+            <button class="btn btn-ghost" onclick="openWorkspace()" style="padding: 8px; border-radius: 50%; border: 1px solid var(--slate-200);" title="Back">
                 <span class="material-symbols-rounded">arrow_back</span>
             </button>
             <h1 style="font-size: 2rem; margin: 0; color: var(--gold); font-family: var(--font-serif);" data-i18n="navSettings">Settings</h1>
