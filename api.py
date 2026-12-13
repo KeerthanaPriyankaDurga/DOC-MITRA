@@ -10,6 +10,7 @@ import secrets
 import threading
 import time
 import uuid
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -27,7 +28,7 @@ from core.evidence import (segment, numbered, ids_valid, numbers_ok,
 
 # ---------------------------------------------------------------- config
 MAX_BYTES = 8 * 1024 * 1024
-MAX_PAGES = 150
+MAX_PAGES = 100
 SESSION_COOKIE = "docmitra_sid"
 SESSION_TTL = 4 * 3600
 SECURE_COOKIES = os.getenv("DOCMITRA_SECURE_COOKIES", "0") == "1"
@@ -42,7 +43,7 @@ _sessions_lock = threading.Lock()
 class Document:
     __slots__ = ("doc_id", "hash", "name", "raw", "segs", "num",
                  "status", "stage", "error_message", "cache",
-                 "language", "simple", "created_at")
+                 "language", "simple", "created_at", "chat_history")
 
     def __init__(self, doc_id: str, doc_hash: str, name: str):
         self.doc_id = doc_id
@@ -58,6 +59,7 @@ class Document:
         self.language = None
         self.simple = False
         self.created_at = time.time()
+        self.chat_history = []
 
 class SessionData:
     __slots__ = ("documents", "created_at", "last_access", "lock")
@@ -217,13 +219,14 @@ app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:8000", "http://127.0.0.1:8000", "http://localhost:8080", "http://127.0.0.1:8080"],
+    allow_origins=["*"],
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
 
 class AskBody(BaseModel):
     question: str
     language: str = "English"
+    simple: bool = False
 
 class ExplainBody(BaseModel):
     language: str
@@ -248,7 +251,18 @@ def text_to_speech(text: str, lang: str = "en"):
         raise HTTPException(status_code=500, detail="Audio generation failed")
 
 @app.post("/api/documents")
-def upload_document(request: Request, response: Response, background_tasks: BackgroundTasks, file: UploadFile = File(...), language: str = Form("English"), simple: str = Form("false")):
+def upload_document(
+    request: Request, 
+    response: Response, 
+    background_tasks: BackgroundTasks, 
+    file: UploadFile = File(...), 
+    language: str = Form("English"), 
+    simple: str = Form("false"),
+    consent: str = Form("false")
+):
+    if consent.lower() != "true":
+        raise HTTPException(status_code=403, detail="Processing consent is required.")
+
     contents = file.file.read()
     if not contents: raise HTTPException(status_code=400, detail="The uploaded file is empty.")
     if len(contents) > MAX_BYTES: raise HTTPException(status_code=413, detail=f"File is larger than {MAX_BYTES // (1024 * 1024)} MB.")
@@ -310,33 +324,42 @@ def ask_document(doc_id: str, body: AskBody, request: Request):
     with session.lock:
         if doc.status != "ready" or doc.num is None or doc.segs is None: raise HTTPException(status_code=409, detail="Document is not ready yet.")
         num = doc.num; segs = doc.segs
+        history = list(doc.chat_history)
+    
     question = (body.question or "").strip()
     if not question: raise HTTPException(status_code=400, detail="Question cannot be empty.")
-    try: res = answer(num, question, body.language)
-    except Exception as e: raise HTTPException(status_code=503, detail=_safe_error(e))
+    
+    try: 
+        res = answer(num, question, body.language, body.simple, history=history)
+    except Exception as e: 
+        raise HTTPException(status_code=503, detail=_safe_error(e))
+    
     if (res.found and ids_valid(res.evidence_ids, segs) and res.answer.strip()):
+        # Save to history
+        with session.lock:
+            doc = session.documents.get(doc_id)
+            if doc:
+                doc.chat_history.append({"user": question, "assistant": res.answer})
         return {"found": True, "abstained": False, "answer": res.answer, "evidence": _evidence_list(res.evidence_ids, segs)}
+    
+    # Save abstention to history too
+    with session.lock:
+        doc = session.documents.get(doc_id)
+        if doc:
+            doc.chat_history.append({"user": question, "assistant": ABSTAIN})
+            
     return {"found": False, "abstained": True, "answer": ABSTAIN, "evidence": []}
 
 @app.post("/api/compare")
-async def compare_documents(
-    request: Request,
-    file: UploadFile = File(...),
-    doc_id_1: str = Form(...)
-):
-    # 1. Fetch Doc 1
+async def compare_documents(request: Request, file: UploadFile = File(...), doc_id_1: str = Form(...)):
     sid, session = _load_session(request)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Session not found.")
+    if session is None: raise HTTPException(status_code=404, detail="Session not found.")
     doc1 = _require_doc(session, doc_id_1)
-    if doc1.status != "ready":
-        raise HTTPException(status_code=400, detail="Original document is not ready.")
-
-    # 2. Process Doc 2
+    if doc1.status != "ready": raise HTTPException(status_code=400, detail="Original document is not ready.")
+    
     contents = file.file.read()
     mime = _detect_mime(contents)
-    if not mime:
-        raise HTTPException(status_code=415, detail="Invalid file type for comparison.")
+    if not mime: raise HTTPException(status_code=415, detail="Invalid file type.")
 
     try:
         raw2 = transcribe(contents, mime)
@@ -345,7 +368,6 @@ async def compare_documents(
     except Exception as e:
         raise HTTPException(status_code=500, detail=_safe_error(e))
 
-    # 3. Prompt LLM to compare
     prompt = f"""Compare these two versions of a document. 
 VERSION 1 (Original):
 {doc1.num}
@@ -353,14 +375,15 @@ VERSION 1 (Original):
 VERSION 2 (New):
 {num2}
 
-Identify the key differences. What was added, removed, or changed? 
-Focus on amounts, dates, obligations, and risks.
-Format the output as a short, easy-to-read HTML list (<ul><li>...</li></ul>). 
-Language for explanation: {doc1.language}.
+Identify the key differences (added, removed, changed). 
+Return a JSON array of objects with keys: "change_type" (e.g. Added, Removed, Modified), "description".
+Language: {doc1.language}.
 """
     try:
-        comparison_html = _call(prompt)
-        return {"comparison": comparison_html}
+        raw_json = _call(prompt, schema=None)
+        clean_json = raw_json.strip().removeprefix('```json').removesuffix('```').strip()
+        data = json.loads(clean_json)
+        return {"comparison": data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=_safe_error(e))
 
@@ -377,4 +400,4 @@ def delete_session(request: Request, response: Response):
 @app.get("/")
 def root():
     if (WEB_DIR / "index.html").exists(): return FileResponse(WEB_DIR / "index.html")
-    return {"name": "DOC MITRA API", "status": "ok", "note": "Frontend not yet built. API available under /api/*.", "docs": "/docs"}
+    return {"name": "DOC MITRA API", "status": "ok", "docs": "/docs"}

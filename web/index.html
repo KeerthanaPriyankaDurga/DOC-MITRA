@@ -40,7 +40,7 @@
       <div class="nav-scroll-area">
         <nav class="side-nav">
           <a href="#" id="nav-workspace" class="active" onclick="showView('home')"><span class="material-symbols-rounded">space_dashboard</span> <span data-i18n="navWorkspace">Workspace</span></a>
-          <a href="#" onclick="showView('settings')"><span class="material-symbols-rounded">settings</span> <span data-i18n="navSettings">Settings</span></a>
+          <a href="#" id="nav-settings" onclick="showView('settings')"><span class="material-symbols-rounded">settings</span> <span data-i18n="navSettings">Settings</span></a>
         </nav>
 
         <div style="margin-top: 24px;">
@@ -54,7 +54,7 @@
           <div style="width: 36px; height: 36px; background: var(--gold); color: #000; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700;">K</div>
           <div>
             <div style="font-size: 0.9rem; font-weight: 600; color: var(--ink);">Keerthana</div>
-            <div style="font-size: 0.7rem; color: var(--slate-500);" data-i18n="proUser">Pro User</div>
+            <div style="font-size: 0.7rem; color: var(--slate-500);">Hackathon Project</div>
           </div>
         </div>
         <button class="btn btn-danger" data-delete-all style="width:100%; margin-bottom:12px; justify-content:flex-start; padding: 12px;">
@@ -98,30 +98,64 @@
               <span id="file-name"></span>
             </div>
 
-            <div class="settings-row">
+            <!-- Premium Language Selector -->
+            <div class="premium-options-row">
               <div class="input-group">
-                <label><span class="material-symbols-rounded" style="font-size:18px; vertical-align:middle">translate</span> <span data-i18n="language">Language</span></label>
-                <select id="language">
-                  <option value="English">English</option>
-                  <option value="Telugu">తెలుగు (Telugu)</option>
-                  <option value="Hindi">हिंदी (Hindi)</option>
-                  <option value="Tamil">தமிழ் (Tamil)</option>
-                  <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
-                </select>
+                <label data-i18n="language">Language</label>
+                <div class="lang-selector" id="lang-selector">
+                  <div class="lang-current" onclick="toggleLangDropdown()">
+                    <span class="lang-flag">🌐</span>
+                    <span id="lang-current-text">English</span>
+                    <span class="material-symbols-rounded" style="font-size: 18px; margin-left: auto;">expand_more</span>
+                  </div>
+                  <div class="lang-dropdown" id="lang-dropdown">
+                    <div class="lang-option active" data-lang="English" onclick="selectLang('English')">
+                      <span class="lang-flag">🇬🇧</span> <span>English</span>
+                    </div>
+                    <div class="lang-option" data-lang="Telugu" onclick="selectLang('Telugu')">
+                      <span class="lang-flag">🇮🇳</span> <span class="te-text">తెలుగు (Telugu)</span>
+                    </div>
+                    <div class="lang-option" data-lang="Hindi" onclick="selectLang('Hindi')">
+                      <span class="lang-flag">🇮🇳</span> <span class="hi-text">हिन्दी (Hindi)</span>
+                    </div>
+                    <div class="lang-option" data-lang="Tamil" onclick="selectLang('Tamil')">
+                      <span class="lang-flag">🇮🇳</span> <span class="ta-text">தமிழ் (Tamil)</span>
+                    </div>
+                    <div class="lang-option" data-lang="Kannada" onclick="selectLang('Kannada')">
+                      <span class="lang-flag">🇮🇳</span> <span class="kn-text">ಕನ್ನಡ (Kannada)</span>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div class="input-group toggle-group">
-                <label data-i18n="simpleWords">Simple words</label>
-                <label class="toggle">
-                  <input type="checkbox" id="simple-mode">
-                  <span class="slider"></span>
-                </label>
+
+              <!-- Premium Simple Mode Toggle -->
+              <div class="input-group">
+                <label data-i18n="simpleWords">Explanation Style</label>
+                <div class="mode-selector">
+                  <div class="mode-option active" data-mode="normal" onclick="setSimpleMode(false)">
+                    <span class="material-symbols-rounded">article</span>
+                    <div>
+                      <div class="mode-title">Standard</div>
+                      <div class="mode-desc">Clear & complete</div>
+                    </div>
+                  </div>
+                  <div class="mode-option" data-mode="simple" onclick="setSimpleMode(true)">
+                    <span class="material-symbols-rounded">child_care</span>
+                    <div>
+                      <div class="mode-title">Simple</div>
+                      <div class="mode-desc">Everyday words</div>
+                    </div>
+                  </div>
+                </div>
+                <input type="checkbox" id="simple-mode" style="display: none;">
               </div>
             </div>
 
+            <!-- Consent Checkbox -->
             <div style="margin-bottom: 24px; display: flex; align-items: flex-start; gap: 10px;">
               <input type="checkbox" id="consent-check" onchange="document.getElementById('submit-btn').disabled = !this.checked || !window.selectedFile" style="margin-top: 5px; width: 18px; height: 18px; accent-color: var(--gold); cursor: pointer;">
               <label for="consent-check" style="font-size: 0.85rem; color: var(--slate-500); cursor: pointer; line-height: 1.4;">
-                I understand that my document will be sent to Google's Gemini API for processing and I agree to the <a href="#" onclick="showView('settings'); return false;" style="color: var(--gold);">Privacy Policy</a>.
+                I understand that my document will be sent to Google's Gemini API for processing. It will <strong>NOT</strong> be permanently saved, and I can delete it anytime.
               </label>
             </div>
 
@@ -142,7 +176,10 @@
       <!-- Workspace View -->
       <div id="workspace-view" class="view-section">
         <div class="workspace-header">
-            <h1 style="font-size: 1.5rem; color: var(--gold); font-family: var(--font-serif);" data-i18n="navWorkspace">Workspace</h1>
+            <button class="btn btn-ghost" onclick="goBack()" style="padding: 8px; border-radius: 50%; border: 1px solid var(--slate-200);" title="Back">
+                <span class="material-symbols-rounded">arrow_back</span>
+            </button>
+            <h1 style="font-size: 1.5rem; color: var(--gold); font-family: var(--font-serif); margin: 0;" data-i18n="navWorkspace">Workspace</h1>
             <div style="display: flex; gap: 12px;">
                 <button class="btn btn-ghost" onclick="window.print()">
                     <span class="material-symbols-rounded">download</span> <span data-i18n="exportBtn">Export</span>
@@ -176,6 +213,10 @@
                 <div class="msg-bot" data-i18n="chatGreeting">Hello! Ask me anything about this document.</div>
               </div>
               
+              <div style="padding: 0 16px 8px; font-size: 0.7rem; color: var(--slate-500); text-align: center;">
+                ⚖️ Answers are AI-generated. Verify important details.
+              </div>
+              
               <div class="chat-input-area">
                 <button id="mic-btn" class="btn btn-ghost" style="padding: 8px; border-radius: 50%;"><span class="material-symbols-rounded">mic</span></button>
                 <input type="text" id="chat-input" placeholder="Ask a question..." autocomplete="off" data-i18n-placeholder="chatPlaceholder" />
@@ -187,25 +228,6 @@
       </div>
 
       <!-- Settings View -->
-      <!-- <div id="settings-view" class="view-section animate-fade-up">
-        <h1 style="font-size: 2rem; margin-bottom: 24px; color: var(--gold); font-family: var(--font-serif);" data-i18n="navSettings">Settings</h1>
-
-        <div class="card" style="margin-bottom: 24px;">
-          <h2 class="section-title">⚙️ <span data-i18n="preferences">Preferences</span></h2>
-          
-          <div class="input-group" style="margin-bottom: 20px;">
-            <label data-i18n="language">Language</label>
-            <select id="settings-language" onchange="updateSettingsLang(this.value)">
-              <option value="English">English</option>
-              <option value="Telugu">తెలుగు (Telugu)</option>
-              <option value="Hindi">हिंदी (Hindi)</option>
-              <option value="Tamil">தமிழ் (Tamil)</option>
-              <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
-            </select>
-          </div> -->
-
-
-                <!-- Settings View -->
       <div id="settings-view" class="view-section animate-fade-up">
         <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 24px;">
             <button class="btn btn-ghost" onclick="showView('home')" style="padding: 8px; border-radius: 50%; border: 1px solid var(--slate-200);" title="Back">
@@ -227,34 +249,6 @@
               <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
             </select>
           </div>
-
-          <div class="input-group toggle-group" style="max-width: 400px;">
-            <label data-i18n="simpleWords">Simple words (Default)</label>
-            <label class="toggle">
-              <input type="checkbox" id="settings-simple" onchange="updateSettingsSimple(this.checked)">
-              <span class="slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="card" style="margin-bottom: 24px;">
-          <h2 class="section-title">🔒 <span data-i18n="privacyBadge">Privacy First</span></h2>
-          <p style="font-size: 0.95rem; margin-bottom: 16px;" data-i18n="privacyText">Documents are processed temporarily. No permanent storage.</p>
-          <p style="font-size: 0.95rem; margin-bottom: 16px;" data-i18n="privacyDetail">Your uploaded documents are sent to Google's Gemini API for processing. Extracted text and results are held temporarily in this app's session.</p>
-          
-          <button class="btn btn-danger" data-delete-all style="width: fit-content;">
-            <span class="material-symbols-rounded">delete_forever</span> <span data-i18n="deleteAll">Delete everything</span>
-          </button>
-        </div>
-
-        <div class="card">
-          <h2 class="section-title">ℹ️ <span data-i18n="about">About DOC MITRA</span></h2>
-          <p style="font-size: 0.95rem; margin-bottom: 16px;" data-i18n="aboutText">DOC MITRA is an AI-powered document understanding platform designed to help ordinary people understand official documents in their preferred language.</p>
-          <div class="disclaimer" style="margin-top: 16px; font-size: 0.85rem;">
-            ⚖️ <span data-i18n="disclaimer">DOC MITRA provides document explanations for informational purposes only.</span>
-          </div>
-        </div>
-      </div>
 
           <div class="input-group toggle-group" style="max-width: 400px;">
             <label data-i18n="simpleWords">Simple words (Default)</label>
