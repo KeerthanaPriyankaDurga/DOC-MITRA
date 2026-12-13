@@ -192,10 +192,25 @@ DOCUMENT:
 {doc}"""
 
 
-SIMPLE = ("Use very short sentences and the easiest words possible. "
-          "If the language is Telugu, use natural, everyday spoken Telugu. "
-          "Do NOT mix Hindi/Devanagari script. Keep it extremely simple for a common person to understand.")
+# SIMPLE = ("Use very short sentences and the easiest words possible. "
+#           "If the language is Telugu, use natural, everyday spoken Telugu. "
+#           "Do NOT mix Hindi/Devanagari script. Keep it extremely simple for a common person to understand.")
 
+
+
+SIMPLE = """
+IMPORTANT SIMPLIFICATION INSTRUCTIONS:
+- Explain everything using very easy everyday words.
+- Use short sentences.
+- Keep each sentence clear and direct.
+- Avoid difficult, formal and technical vocabulary.
+- If language is Telugu, use natural everyday Telugu.
+- Use Telugu script for Telugu.
+- Do not use Hindi or Devanagari words.
+- Preserve all original facts, dates, amounts and meanings.
+- Never remove important information just to make it shorter.
+- Do not add information that is not in the document.
+"""
 
 def analyse(numbered_doc: str, language: str, simple: bool = False) -> Analysis:
     prompt = ANALYSE.format(
