@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from core.llm import transcribe, analyse, answer
+from core.llm import transcribe, analyse, answer, _call
 from core.evidence import (segment, numbered, ids_valid, numbers_ok,
                            clean_due, cited)
 
@@ -235,7 +235,6 @@ class ExplainBody(BaseModel):
 def health():
     return {"ok": True, "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash"), "sessions": len(_sessions), "frontend": (WEB_DIR / "index.html").exists()}
 
-# 👇 ఇక్కడే మనం TTS ఎండ్‌పాయింట్ యాడ్ చేస్తున్నాం 👇
 @app.get("/api/tts")
 def text_to_speech(text: str, lang: str = "en"):
     try:
@@ -247,7 +246,6 @@ def text_to_speech(text: str, lang: str = "en"):
         return StreamingResponse(audio_io, media_type="audio/mpeg")
     except Exception as e:
         raise HTTPException(status_code=500, detail="Audio generation failed")
-# 👆 ఇక్కడితో TTS ముగిసింది 👆
 
 @app.post("/api/documents")
 def upload_document(request: Request, response: Response, background_tasks: BackgroundTasks, file: UploadFile = File(...), language: str = Form("English"), simple: str = Form("false")):
@@ -319,6 +317,52 @@ def ask_document(doc_id: str, body: AskBody, request: Request):
     if (res.found and ids_valid(res.evidence_ids, segs) and res.answer.strip()):
         return {"found": True, "abstained": False, "answer": res.answer, "evidence": _evidence_list(res.evidence_ids, segs)}
     return {"found": False, "abstained": True, "answer": ABSTAIN, "evidence": []}
+
+@app.post("/api/compare")
+async def compare_documents(
+    request: Request,
+    file: UploadFile = File(...),
+    doc_id_1: str = Form(...)
+):
+    # 1. Fetch Doc 1
+    sid, session = _load_session(request)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    doc1 = _require_doc(session, doc_id_1)
+    if doc1.status != "ready":
+        raise HTTPException(status_code=400, detail="Original document is not ready.")
+
+    # 2. Process Doc 2
+    contents = file.file.read()
+    mime = _detect_mime(contents)
+    if not mime:
+        raise HTTPException(status_code=415, detail="Invalid file type for comparison.")
+
+    try:
+        raw2 = transcribe(contents, mime)
+        segs2 = segment(raw2)
+        num2 = numbered(segs2)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=_safe_error(e))
+
+    # 3. Prompt LLM to compare
+    prompt = f"""Compare these two versions of a document. 
+VERSION 1 (Original):
+{doc1.num}
+
+VERSION 2 (New):
+{num2}
+
+Identify the key differences. What was added, removed, or changed? 
+Focus on amounts, dates, obligations, and risks.
+Format the output as a short, easy-to-read HTML list (<ul><li>...</li></ul>). 
+Language for explanation: {doc1.language}.
+"""
+    try:
+        comparison_html = _call(prompt)
+        return {"comparison": comparison_html}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=_safe_error(e))
 
 @app.delete("/api/session")
 def delete_session(request: Request, response: Response):

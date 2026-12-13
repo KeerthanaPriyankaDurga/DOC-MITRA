@@ -1,4 +1,3 @@
-
 import random
 import time
 from typing import List, Optional
@@ -207,6 +206,11 @@ FAITHFULNESS RULES (very important):
 
 FIELDS:
 - facts: deadlines, amounts, obligations, and consequences stated in the document.
+  CRITICAL CLASSIFICATION RULE: kind='amount' MUST be a monetary value (e.g., Rs. 15,000, $500). 
+  NEVER use 'amount' for names, dates, durations, counts, or percentages. 
+  Use kind='deadline' for dates and time limits.
+  Use kind='obligation' for duties the user must do.
+  Use kind='consequence' for penalties or what happens if they fail.
 - checklist: origin=document only when the cited lines directly require that action.
   'due' = the timing in the document's own words (for example "at the time of signing",
   "on or before the 5th of every month"). Never convert it into a calendar date unless that
@@ -229,7 +233,10 @@ DOCUMENT:
 {doc}"""
 
 
-SIMPLE = "Use very short sentences and the easiest words possible."
+# Improved Simple Mode with strict Telugu instructions
+SIMPLE = ("Use very short sentences and the easiest words possible. "
+          "If the language is Telugu, use natural, everyday spoken Telugu. "
+          "Do NOT mix Hindi/Devanagari script. Keep it extremely simple for a common person to understand.")
 
 
 def analyse(numbered_doc: str, language: str, simple: bool = False) -> Analysis:
