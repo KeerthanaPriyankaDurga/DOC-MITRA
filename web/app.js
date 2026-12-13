@@ -1,7 +1,6 @@
-// DOC MITRA — Full Frontend Logic (Step 5 - Final)
-
 const dropZone = document.getElementById('drop-zone');
 const fileInput = document.getElementById('file-input');
+const cameraInput = document.getElementById('camera-input');
 const fileNameDisplay = document.getElementById('file-name-display');
 const fileNameSpan = document.getElementById('file-name');
 const submitBtn = document.getElementById('submit-btn');
@@ -17,17 +16,17 @@ const evidenceModal = document.getElementById('evidence-modal');
 let selectedFile = null;
 let currentDocId = null;
 let currentLanguage = 'English';
+let currentTTSLang = 'en-IN';
 
-// 1. File Upload UI
 function handleFileSelect(file) {
-    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) return alert('Please select a valid PDF, JPG, or PNG file.');
+    const validTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!validTypes.includes(file.type)) return alert('Please select a valid PDF, JPG, or PNG file.');
     if (file.size > 8 * 1024 * 1024) return alert('File is larger than 8 MB.');
+    
     selectedFile = file;
     fileNameSpan.textContent = file.name;
-    fileNameDisplay.style.display = 'block';
+    fileNameDisplay.style.display = 'flex';
     submitBtn.disabled = false;
-    dropZone.querySelector('h3').textContent = "File ready";
-    dropZone.querySelector('p').textContent = "Click to change file";
     dropZone.style.borderColor = 'var(--indigo)';
 }
 
@@ -36,13 +35,17 @@ dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.styl
 dropZone.addEventListener('dragleave', () => { dropZone.style.background = 'var(--bg)'; });
 dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.style.background = 'var(--bg)'; if (e.dataTransfer.files.length) handleFileSelect(e.dataTransfer.files[0]); });
 fileInput.addEventListener('change', (e) => { if (e.target.files.length) handleFileSelect(e.target.files[0]); });
+cameraInput.addEventListener('change', (e) => { if (e.target.files.length) handleFileSelect(e.target.files[0]); });
 
-// 2. Submit Document
 uploadForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!selectedFile) return;
 
     currentLanguage = document.getElementById('language').value;
+    if (currentLanguage === 'Telugu') currentTTSLang = 'te-IN';
+    else if (currentLanguage === 'Hindi') currentTTSLang = 'hi-IN';
+    else currentTTSLang = 'en-IN';
+
     submitBtn.textContent = 'Uploading...';
     submitBtn.disabled = true;
 
@@ -57,21 +60,25 @@ uploadForm.addEventListener('submit', async (e) => {
         const data = await res.json();
         
         currentDocId = data.doc_id;
-        homeView.style.display = 'none';
-        processingView.style.display = 'block';
-        processingView.innerHTML = `<div style="font-size: 3rem; margin-bottom: 20px;" class="animate-fade-up">📄</div>
-            <h2 class="animate-fade-up">Processing your document...</h2>
-            <p class="animate-fade-up" id="process-stage" style="color: var(--slate-500);">Reading pages...</p>`;
+        homeView.classList.remove('active-view');
+        processingView.classList.add('active-view');
+        processingView.innerHTML = `
+            <div style="text-align:center; margin-top:100px;">
+                <div class="icon-circle animate-pulse" style="width:80px;height:80px; margin:0 auto 24px; background:var(--indigo-light);">
+                    <span class="material-symbols-rounded" style="font-size:40px; color:var(--indigo);">auto_awesome</span>
+                </div>
+                <h2 class="animate-fade-up">Reading your document...</h2>
+                <p class="animate-fade-up" id="process-stage" style="color: var(--slate-500); margin-top:8px;">Extracting text and verifying evidence.</p>
+            </div>`;
         
         pollStatus(currentDocId);
     } catch (err) {
         alert(err.message);
-        submitBtn.textContent = 'Explain my document';
+        submitBtn.textContent = 'Explain Document';
         submitBtn.disabled = false;
     }
 });
 
-// 3. Poll Backend
 function pollStatus(docId) {
     const stageText = document.getElementById('process-stage');
     const interval = setInterval(async () => {
@@ -79,28 +86,101 @@ function pollStatus(docId) {
             const res = await fetch(`/api/documents/${docId}`);
             const data = await res.json();
             
-            if (data.stage === 'transcribing') stageText.textContent = "Reading the document text...";
-            else if (data.stage === 'analysing') stageText.textContent = "Explaining in your language...";
-            else if (data.stage === 'validating') stageText.textContent = "Checking evidence...";
+            if (data.stage === 'transcribing') stageText.textContent = "Extracting text...";
+            else if (data.stage === 'analysing') stageText.textContent = "Generating summary and risks...";
+            else if (data.stage === 'validating') stageText.textContent = "Verifying source evidence...";
             
             if (data.status === 'ready') {
                 clearInterval(interval);
                 showWorkspace(data.analysis);
             } else if (data.status === 'error') {
                 clearInterval(interval);
-                processingView.innerHTML = `<h2 style="color: var(--rose);">Error</h2><p>${data.error_message}</p><button class="btn btn-primary" onclick="window.location.reload()">Try Again</button>`;
+                processingView.innerHTML = `<h2 style="color: var(--rose); text-align:center; margin-top:100px;">Error</h2><p style="text-align:center;">${data.error_message}</p><button class="btn btn-primary" style="margin:20px auto; display:block;" onclick="window.location.reload()">Try Again</button>`;
             }
         } catch (err) { clearInterval(interval); }
     }, 3000);
+
+
+
+
 }
 
-// 4. Render Workspace
+
+
+function speakText(text, btnElement) {
+    if (window.currentAudio) {
+        window.currentAudio.pause();
+        window.currentAudio.currentTime = 0;
+    }
+    
+    const langCode = currentTTSLang.split('-')[0];
+    const url = `/api/tts?text=${encodeURIComponent(text)}&lang=${langCode}`;
+    
+    const audio = new Audio(url);
+    window.currentAudio = audio;
+    
+    if (btnElement) {
+        const originalHtml = btnElement.innerHTML;
+        audio.onplay = () => { 
+            btnElement.innerHTML = '<span class="material-symbols-rounded">volume_off</span> Stop'; 
+            btnElement.onclick = (e) => { e.preventDefault(); audio.pause(); }; 
+        };
+        audio.onended = () => { 
+            btnElement.innerHTML = originalHtml; 
+            btnElement.onclick = () => speakText(text, btnElement); 
+        };
+    }
+    
+    audio.play().catch(e => {
+        console.error("Audio play failed:", e);
+    });
+}
+
+// function speakText(text, btnElement) {
+//     window.speechSynthesis.cancel(); 
+    
+//     const utterance = new SpeechSynthesisUtterance(text);
+//     utterance.lang = currentTTSLang;
+//     utterance.rate = 0.9; 
+
+//     let voices = window.speechSynthesis.getVoices();
+    
+//     const playVoice = () => {
+//         voices = window.speechSynthesis.getVoices();
+//         const voice = voices.find(v => v.lang === currentTTSLang) || 
+//                       voices.find(v => v.lang.includes(currentTTSLang.split('-')[0]));
+        
+//         if (voice) {
+//             utterance.voice = voice;
+//         }
+        
+//         if (btnElement) {
+//             const originalHtml = btnElement.innerHTML;
+//             utterance.onstart = () => { 
+//                 btnElement.innerHTML = '<span class="material-symbols-rounded">volume_off</span> Stop'; 
+//                 btnElement.onclick = (e) => { e.preventDefault(); window.speechSynthesis.cancel(); }; 
+//             };
+//             utterance.onend = () => { 
+//                 btnElement.innerHTML = originalHtml; 
+//                 btnElement.onclick = () => speakText(text, btnElement); 
+//             };
+//         }
+        
+//         window.speechSynthesis.speak(utterance);
+//     };
+
+//     if (voices.length === 0) {
+//         window.speechSynthesis.onvoiceschanged = playVoice;
+//     } else {
+//         playVoice();
+//     }
+// }
+
 function showWorkspace(analysis) {
-    processingView.style.display = 'none';
-    workspaceView.style.display = 'block';
+    processingView.classList.remove('active-view');
+    workspaceView.classList.add('active-view');
     const isTe = currentLanguage === 'Telugu' ? 'te-text' : '';
 
-    // Facts
     let factsHtml = analysis.facts.map(f => `
         <div class="fact-card ${isTe}">
             <div class="fact-kind">${f.kind}</div>
@@ -109,86 +189,75 @@ function showWorkspace(analysis) {
         </div>
     `).join('') || '<p>No facts found.</p>';
 
-    // Risks
     let risksHtml = analysis.risks.map(r => `
         <div class="risk-card ${r.attention} ${isTe}">
-            <div class="risk-header">
-                <div class="risk-title">${r.clause_type}</div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
+                <div style="font-weight:600; font-size:1.1rem;">${r.clause_type}</div>
                 <div class="badge badge-${r.attention}">${r.attention}</div>
             </div>
             <div class="risk-quote" onclick="showEvidence('${r.evidence[0]?.page}', '${r.evidence[0]?.quote.replace(/'/g, "\\'")}')">
-                "${r.clause_says}" <span style="font-size: 0.75rem; color: var(--indigo); display: block; margin-top: 8px;">Click to view source</span>
+                "${r.clause_says}" <span style="font-size:0.75rem; color:var(--indigo); display:block; margin-top:8px;">🔍 Tap to verify source</span>
             </div>
-            <div class="risk-why"><strong>Why it matters:</strong> ${r.why_it_matters}</div>
-            ${r.suggested_question ? `<div style="font-size: 0.85rem; color: var(--indigo);"><strong>Suggestion:</strong> ${r.suggested_question}</div>` : ''}
+            <div style="font-size:0.95rem; color:var(--ink); margin-bottom:8px;"><strong>Why it matters:</strong> ${r.why_it_matters}</div>
+            ${r.suggested_question ? `<div style="font-size:0.85rem; color:var(--indigo);"><strong>Suggestion:</strong> ${r.suggested_question}</div>` : ''}
         </div>
     `).join('') || '<p>No risks found.</p>';
 
-    // Missing
-    let missingHtml = analysis.missing.map(m => `
-        <div class="risk-card low ${isTe}" style="border-left-color: var(--slate-400);">
-            <div class="risk-title" style="font-size: 1rem;">${m.term}</div>
-            <div class="risk-why" style="font-size: 0.9rem; margin-top: 8px;">${m.why_it_matters}</div>
-        </div>
-    `).join('') || '<p>No missing terms found.</p>';
-
-    // Checklist
     let checklistHtml = analysis.checklist.map((c, i) => {
         const isDoc = c.origin === 'document';
         return `
         <label class="checklist-item ${!isDoc ? 'suggestion' : ''} ${isTe}">
             <input type="checkbox" onchange="this.parentElement.style.opacity = this.checked ? 0.5 : 1;">
             <div>
-                <div style="font-weight: 500; text-decoration: ${!isDoc ? 'none' : 'inherit'};">${c.task}</div>
-                ${c.due ? `<div style="font-size: 0.8rem; color: var(--slate-500); margin-top: 4px;">📅 ${c.due}</div>` : ''}
-                ${!isDoc ? `<div style="font-size: 0.8rem; color: var(--saffron); margin-top: 4px;">AI Suggestion</div>` : ''}
+                <div style="font-weight:500;">${c.task}</div>
+                ${c.due ? `<div style="font-size:0.8rem; color:var(--slate-500); margin-top:4px;">📅 ${c.due}</div>` : ''}
+                ${!isDoc ? `<div style="font-size:0.8rem; color:var(--saffron); margin-top:4px;">AI Suggestion</div>` : ''}
             </div>
         </label>`;
     }).join('') || '<p>No checklist items.</p>';
 
-    // Inject
     document.getElementById('insights-pane').innerHTML = `
         <div class="card animate-fade-up" style="margin-bottom: 24px;">
-            <h2 class="section-title">📋 Summary</h2>
-            <p style="font-size: 1.05rem; line-height: 1.7; color: var(--ink);" class="${isTe}">${analysis.summary}</p>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+                <h2 class="section-title" style="margin:0;">📋 Summary</h2>
+                <button class="tts-btn" onclick="speakText(document.getElementById('summary-text').innerText, this)">
+                    <span class="material-symbols-rounded">volume_up</span> Read Aloud
+                </button>
+            </div>
+            <p id="summary-text" style="font-size: 1.05rem; line-height: 1.7; color: var(--ink);" class="${isTe}">${analysis.summary}</p>
         </div>
+
         <div class="animate-fade-up" style="margin-bottom: 32px; animation-delay: 0.1s;">
             <h2 class="section-title">🔑 Key Facts</h2>
             <div class="facts-grid">${factsHtml}</div>
         </div>
+
         <div class="animate-fade-up" style="margin-bottom: 32px; animation-delay: 0.2s;">
             <h2 class="section-title">⚠️ Risks & Attention</h2>
             ${risksHtml}
         </div>
-        <div class="animate-fade-up" style="margin-bottom: 32px; animation-delay: 0.3s;">
-            <h2 class="section-title">📌 What to do next</h2>
+
+        <div class="animate-fade-up" style="animation-delay: 0.3s;">
+            <h2 class="section-title">📌 Action Checklist</h2>
             <div>${checklistHtml}</div>
-        </div>
-        <div class="animate-fade-up" style="animation-delay: 0.4s;">
-            <h2 class="section-title">❓ Missing Information</h2>
-            ${missingHtml}
         </div>
     `;
 }
 
-// 5. Evidence Modal
 function showEvidence(page, quote) {
     document.getElementById('modal-page').textContent = page ? `Page ${page}` : 'Page unknown';
     document.getElementById('modal-quote').textContent = `"${quote}"`;
     evidenceModal.style.display = 'flex';
 }
 
-// 6. Chat Logic
 async function sendChat() {
     const q = chatInput.value.trim();
     if (!q || !currentDocId) return;
 
-    // Add user message
     chatMessages.innerHTML += `<div class="msg-user">${q}</div>`;
     chatInput.value = '';
     chatMessages.scrollTop = chatMessages.scrollHeight;
 
-    // Add loading
     const loadingId = 'load-' + Date.now();
     chatMessages.innerHTML += `<div class="msg-bot" id="${loadingId}">...</div>`;
     chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -204,22 +273,53 @@ async function sendChat() {
         document.getElementById(loadingId).remove();
         const isTe = currentLanguage === 'Telugu' ? 'te-text' : '';
 
-        let botHtml = '';
         if (data.abstained) {
-            botHtml = `<div class="msg-bot" style="color: var(--rose); font-style: italic;">${data.answer}</div>`;
+            chatMessages.innerHTML += `<div class="msg-bot" style="color: var(--rose); font-style: italic;">${data.answer}</div>`;
         } else {
             let quotes = data.evidence.map(e => 
-                `<div class="msg-quote" onclick="showEvidence('${e.page}', '${e.quote.replace(/'/g, "\\'")}')">"${e.quote}" (Page ${e.page})</div>`
+                `<div class="risk-quote" style="margin-top:8px; padding:8px;" onclick="showEvidence('${e.page}', '${e.quote.replace(/'/g, "\\'")}')">"${e.quote}" (Page ${e.page})</div>`
             ).join('');
-            botHtml = `<div class="msg-bot ${isTe}">${data.answer}${quotes}</div>`;
+            
+            chatMessages.innerHTML += `
+                <div class="msg-bot ${isTe}">
+                    <div class="chat-answer-text" style="margin-bottom: 8px;">${data.answer}</div>
+                    ${quotes}
+                    <button class="tts-btn" onclick="speakText(this.parentElement.querySelector('.chat-answer-text').innerText, this)">
+                        <span class="material-symbols-rounded">volume_up</span> Listen
+                    </button>
+                </div>`;
         }
-        
-        chatMessages.innerHTML += botHtml;
         chatMessages.scrollTop = chatMessages.scrollHeight;
     } catch (err) {
-        document.getElementById(loadingId).remove();
+        document.getElementById('loadingId').remove();
         chatMessages.innerHTML += `<div class="msg-bot" style="color: var(--rose);">Failed to connect.</div>`;
     }
+}
+
+const micBtn = document.getElementById('mic-btn');
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SpeechRecognition) {
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    
+    micBtn.addEventListener('click', () => {
+        recognition.lang = currentTTSLang;
+        recognition.start();
+        micBtn.classList.add('mic-active');
+    });
+
+    recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        chatInput.value = transcript;
+        sendChat();
+    };
+
+    recognition.onend = () => {
+        micBtn.classList.remove('mic-active');
+    };
+} else {
+    micBtn.style.display = 'none'; 
 }
 
 chatSend.addEventListener('click', sendChat);
