@@ -3,7 +3,6 @@ DOC MITRA - FastAPI wrapper around the existing core backend.
 """
 from gtts import gTTS
 import io
-from fastapi.responses import StreamingResponse
 import hashlib
 import os
 import secrets
@@ -23,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from core.llm import transcribe, analyse, answer, _call
+from core.calendar_dates import calendar_deadline
 from core.evidence import (segment, numbered, ids_valid, numbers_ok,
                            clean_due, cited)
 
@@ -149,6 +149,9 @@ def _evidence_list(ids, segs):
 
 def _serialize_analysis(a, check, segs) -> dict:
     facts = [{"kind": f.kind, "label": f.label, "value": f.value, "verified": ids_valid(f.evidence_ids, segs) and numbers_ok(f.value, f.evidence_ids, segs), "evidence": _evidence_list(f.evidence_ids, segs)} for f in a.facts]
+    for fact in facts:
+        if fact["verified"] and fact["kind"].lower() == "deadline":
+            fact["calendar"] = calendar_deadline(fact["value"], [e["quote"] for e in fact["evidence"]])
     checklist = []
     for c in a.checklist:
         origin = (c.origin or "").strip().lower()
@@ -247,22 +250,29 @@ def health():
 
 @app.get("/api/tts")
 def text_to_speech(text: str, lang: str = "en"):
+    text = text.strip()
+    tts_lang = lang.lower().split('-')[0]
+    if not text or len(text) > 5000:
+        raise HTTPException(status_code=400, detail="Invalid audio text length.")
+    if tts_lang not in {"en", "te", "hi", "ta", "kn"}:
+        raise HTTPException(status_code=400, detail="Unsupported language.")
     try:
-        tts_lang = lang.split('-')[0]
-        tts = gTTS(text=text, lang=tts_lang, slow=False)
+        # gTTS makes several HTTP requests for longer passages. Bound each
+        # connection/read; the web client sends short chunks and prefetches one.
+        tts = gTTS(text=text, lang=tts_lang, slow=False, timeout=(4, 8))
         audio_io = io.BytesIO()
         tts.write_to_fp(audio_io)
-        audio_io.seek(0)
-        return StreamingResponse(audio_io, media_type="audio/mpeg")
+        audio = audio_io.getvalue()
+        if not audio:
+            raise ValueError("Empty speech response")
+        return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
     except Exception as e:
-        raise HTTPException(status_code=500, detail="Audio generation failed")
+        # Do not log document text or the upstream URL (it can contain text).
+        print(f"[tts] {tts_lang}: {type(e).__name__}")
+        raise HTTPException(status_code=500, detail="Audio generation failed") from e
 
 @app.post("/api/tts")
 def text_to_speech_post(body: TTSBody):
-    if not body.text.strip() or len(body.text) > 5000:
-        raise HTTPException(status_code=400, detail="Invalid audio text length.")
-    if body.lang.split('-')[0] not in {"en", "te", "hi", "ta", "kn"}:
-        raise HTTPException(status_code=400, detail="Unsupported language.")
     return text_to_speech(body.text, body.lang)
 
 @app.post("/api/documents")

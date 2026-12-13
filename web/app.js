@@ -376,6 +376,7 @@ window.showView = function(viewId) {
         setLang(globalLanguage);
     }
     stopReading();
+    clearSpeechCache();
     evidenceModal.style.display = 'none';
     document.getElementById('compare-modal').style.display = 'none';
     document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active-view'));
@@ -493,6 +494,7 @@ uploadForm.addEventListener('submit', async (e) => {
     submitBtn.textContent = t('uploading');
     submitBtn.disabled = true;
     stopReading();
+    clearSpeechCache();
     const uploadEpoch = ++viewEpoch;
     const uploadFile = selectedFile;
     const uploadLang = globalLanguage;
@@ -562,31 +564,110 @@ function pollStatus(docId, epoch = viewEpoch) {
 
 // ---------- TTS ----------
 let speechRun = null;
+// Memory-only, bounded cache for the active workspace. Never persist speech.
+const speechCache = new Map();
+let speechCacheBytes = 0;
+function clearSpeechCache() { speechCache.clear(); speechCacheBytes = 0; }
 function stopReading() {
     const run = speechRun;
     speechRun = null;
     if (run) {
         run.controller.abort();
-        if (run.audio) { run.audio.pause(); run.audio.removeAttribute('src'); run.audio.load(); }
+        clearTimeout(run.playTimer);
+        if (run.audio) {
+            run.audio.onended = run.audio.onerror = null;
+            run.audio.pause(); run.audio.removeAttribute('src'); run.audio.load();
+        }
         if (run.finish) run.finish();
         if (run.url) URL.revokeObjectURL(run.url);
-        if (run.btn) { run.btn.innerHTML = run.html; run.btn.onclick = run.originalClick; }
+        if (run.btn) { run.btn.innerHTML = run.html; run.btn.onclick = run.originalClick; run.btn.removeAttribute('aria-busy'); }
     }
     window.currentAudio = null;
 }
 function speechChunks(text) {
     const chunks = [];
     let remaining = String(text || '').trim();
-    while (remaining.length > 900) {
-        let split = Math.max(remaining.lastIndexOf(' ', 900), remaining.lastIndexOf('\n', 900));
-        if (split < 100) split = 900;
-        // Avoid splitting a UTF-16 surrogate pair.
+    while (remaining) {
+        // Start with a very short passage, then prefetch the next passage.
+        const limit = chunks.length ? 320 : 160;
+        if (remaining.length <= limit) { chunks.push(remaining); break; }
+        let split = Math.max(remaining.lastIndexOf(' ', limit), remaining.lastIndexOf('\n', limit));
+        if (split < 1) split = limit;
         if (/[\uD800-\uDBFF]/.test(remaining[split - 1])) split--;
         chunks.push(remaining.slice(0, split).trim());
         remaining = remaining.slice(split).trim();
     }
-    if (remaining) chunks.push(remaining);
     return chunks;
+}
+async function fetchSpeechChunk(run, chunk) {
+    const key = run.lang + '\n' + chunk;
+    if (speechCache.has(key)) return speechCache.get(key);
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    run.controller.signal.addEventListener('abort', cancel, {once: true});
+    if (run.controller.signal.aborted) cancel();
+    const timeout = setTimeout(cancel, 30000);
+    try {
+        const res = await fetch('/api/tts', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({text: chunk, lang: run.lang}), signal: controller.signal});
+        if (!res.ok) throw new Error('Audio request failed');
+        const blob = await res.blob();
+        if (!blob.size || (blob.type && !blob.type.startsWith('audio/'))) throw new Error('Invalid audio response');
+        if (speechRun === run && blob.size <= 8 * 1024 * 1024) {
+            while (speechCache.size && (speechCache.size >= 24 || speechCacheBytes + blob.size > 8 * 1024 * 1024)) {
+                const oldest = speechCache.keys().next().value;
+                speechCacheBytes -= speechCache.get(oldest).size;
+                speechCache.delete(oldest);
+            }
+            if (!speechCache.has(key)) { speechCache.set(key, blob); speechCacheBytes += blob.size; }
+        }
+        return blob;
+    } finally {
+        clearTimeout(timeout);
+        run.controller.signal.removeEventListener('abort', cancel);
+    }
+}
+function speechButton(run, loading) {
+    if (!run.btn) return;
+    run.btn.setAttribute('aria-busy', String(loading));
+    run.btn.innerHTML = (loading ? '<span class="material-symbols-rounded">hourglass_top</span> ' + t('reading') + ' · ' : '') +
+        '<span class="material-symbols-rounded">volume_off</span> ' + t('stop');
+    run.btn.onclick = e => { e.preventDefault(); stopReading(); };
+}
+function playSpeechChunk(run) {
+    return new Promise((resolve, reject) => {
+        const finish = (err) => {
+            clearTimeout(run.playTimer);
+            if (err) reject(err); else resolve();
+        };
+        run.finish = () => finish();
+        const audio = run.audio;
+        audio.onended = () => finish();
+        audio.onerror = () => finish(new Error('Audio playback failed'));
+        const play = () => {
+            clearTimeout(run.playTimer);
+            run.playTimer = setTimeout(() => finish(new Error('Audio playback timed out')), 15000);
+            let result;
+            try { result = audio.play(); } catch (err) { finish(err); return; }
+            Promise.resolve(result).then(() => {
+                if (speechRun === run) {
+                    clearTimeout(run.playTimer);
+                    run.playTimer = setTimeout(() => finish(new Error('Audio playback stalled')), 120000);
+                    speechButton(run, false);
+                }
+            }, err => {
+                clearTimeout(run.playTimer);
+                if (speechRun !== run) return finish();
+                // Safari/mobile may require a fresh gesture after the network request.
+                if (err.name === 'NotAllowedError' && run.btn) {
+                    run.btn.setAttribute('aria-busy', 'false');
+                    run.btn.innerHTML = '<span class="material-symbols-rounded">play_arrow</span> ' + t('listen');
+                    run.btn.onclick = e => { e.preventDefault(); play(); };
+                } else finish(err);
+            });
+        };
+        play();
+    });
 }
 window.speakText = async function(text, btn) {
     if (speechRun && speechRun.btn === btn) { stopReading(); return; }
@@ -596,33 +677,32 @@ window.speakText = async function(text, btn) {
     const run = {btn, html: btn?.innerHTML, originalClick: btn?.onclick,
         controller: new AbortController(), lang: currentTTSLang.split('-')[0], audio: null, url: null, finish: null};
     speechRun = run;
-    if (btn) {
-        btn.innerHTML = '<span class="material-symbols-rounded">volume_off</span> ' + t('stop');
-        btn.onclick = e => { e.preventDefault(); stopReading(); };
-    }
+    speechButton(run, true);
+    // Resolve errors into values immediately so a failed prefetch cannot become
+    // an unhandled rejection while the current passage is playing.
+    const prepare = chunk => fetchSpeechChunk(run, chunk).then(blob => ({blob}), error => ({error}));
     try {
-        for (const chunk of chunks) {
+        let next = prepare(chunks[0]);
+        for (let i = 0; i < chunks.length; i++) {
             if (speechRun !== run) return;
-            const res = await fetch('/api/tts', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({text: chunk, lang: run.lang}), signal: run.controller.signal});
-            if (!res.ok) throw new Error('Audio request failed');
-            const blob = await res.blob();
+            speechButton(run, true);
+            const result = await next;
             if (speechRun !== run) return;
-            run.url = URL.createObjectURL(blob);
-            run.audio = new Audio(run.url);
+            if (result.error) throw result.error;
+            run.url = URL.createObjectURL(result.blob);
+            if (!run.audio) run.audio = new Audio();
+            run.audio.src = run.url;
             window.currentAudio = run.audio;
-            await new Promise((resolve, reject) => {
-                run.finish = resolve;
-                run.audio.onended = resolve;
-                run.audio.onerror = () => reject(new Error('Audio playback failed'));
-                run.audio.play().catch(reject);
-            });
+            const playing = playSpeechChunk(run);
+            if (i + 1 < chunks.length) next = prepare(chunks[i + 1]);
+            await playing;
             if (speechRun !== run) return;
+            run.audio.onended = run.audio.onerror = null;
             URL.revokeObjectURL(run.url);
             run.url = null;
         }
     } catch (err) {
-        if (speechRun === run && err.name !== 'AbortError') showToast(t('audioFail'), 'error');
+        if (speechRun === run) showToast(t('audioFail'), 'error');
     } finally { if (speechRun === run) stopReading(); }
 };
 window.readWorkspace = function(btn) {
@@ -731,7 +811,7 @@ window.showWorkspace = function(analysis) {
     // FACTS
     const factsHtml = (analysis.facts || []).map(f => {
         const isDeadline = f.verified && (f.kind || '').toLowerCase() === 'deadline';
-        const calBtn = isDeadline ? `<button type="button" data-date="${esc(f.value)}" data-title="${esc(f.label)}" onclick="event.stopPropagation(); addToCalendar(this.dataset.date, this.dataset.title)" style="background:none;border:none;cursor:pointer;color:var(--gold);font-size:0.75rem;display:flex;align-items:center;gap:2px;margin-top:8px;"><span class="material-symbols-rounded" style="font-size:14px;">calendar_month</span> ${t('addCal')}</button>` : '';
+        const calBtn = isDeadline ? `<button type="button" data-fact="${(analysis.facts || []).indexOf(f)}" onclick="event.stopPropagation(); addToCalendar(Number(this.dataset.fact))" style="background:none;border:none;cursor:pointer;color:var(--gold);font-size:0.75rem;display:flex;align-items:center;gap:2px;margin-top:8px;"><span class="material-symbols-rounded" style="font-size:14px;">calendar_month</span> ${t('addCal')}</button>` : '';
         const ev = f.evidence && f.evidence[0];
         let clickAttr = '';
         if (ev) {
@@ -921,63 +1001,60 @@ window.showEvidenceAt = function(i) {
 evidenceModal.addEventListener('click', (e) => { if (e.target === evidenceModal) evidenceModal.style.display = 'none'; });
 
 // ---------- Calendar ----------
-window.addToCalendar = function(dateStr, title) {
-    let targetDate = null;
-    const cleanStr = dateStr.trim();
-    
-    const dmyMatch = cleanStr.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/);
-    if (dmyMatch) {
-        const day = parseInt(dmyMatch[1]);
-        const month = parseInt(dmyMatch[2]) - 1;
-        const year = parseInt(dmyMatch[3]);
-        targetDate = new Date(year, month, day);
-        if (targetDate.getFullYear() !== year || targetDate.getMonth() !== month || targetDate.getDate() !== day) targetDate = null;
+// Use only validated dates supplied by the backend from original evidence.
+function buildDeadlineICS(calendar, title, quote) {
+    if (!calendar || !/^\d{4}-\d{2}-\d{2}$/.test(calendar.date)) throw new Error('No verified date');
+    const day = new Date(calendar.date + 'T00:00:00Z');
+    if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== calendar.date) throw new Error('Invalid date');
+    const dateValue = calendar.date.replace(/-/g, '');
+    const stamp = date => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+    const escape = value => String(value ?? '').replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
+    let timing;
+    if (calendar.time != null) {
+        if (calendar.timezone !== 'Asia/Kolkata' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(calendar.time)) throw new Error('Invalid time');
+        // Explicit IST offset avoids dependence on the browser's timezone.
+        const instant = new Date(calendar.date + 'T' + calendar.time + ':00+05:30');
+        timing = ['DTSTART:' + stamp(instant)]; // Deadline is an instant, not an invented duration.
     } else {
-        const iso = cleanStr.match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/);
-        if (iso) {
-            const y = Number(iso[1]), m = Number(iso[2]) - 1, d = Number(iso[3]);
-            targetDate = new Date(y, m, d);
-            if (targetDate.getFullYear() !== y || targetDate.getMonth() !== m || targetDate.getDate() !== d) targetDate = null;
-        } else if (/\b[0-9]{4}\b/.test(cleanStr) && /[a-zA-Z]{3}/.test(cleanStr)) {
-            targetDate = new Date(cleanStr);
+        day.setUTCDate(day.getUTCDate() + 1);
+        timing = ['DTSTART;VALUE=DATE:' + dateValue, 'DTEND;VALUE=DATE:' + day.toISOString().slice(0, 10).replace(/-/g, '')];
+    }
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DOC MITRA//EN', 'CALSCALE:GREGORIAN',
+        'BEGIN:VEVENT', `UID:${Date.now()}-${Math.random().toString(36).slice(2)}@docmitra.com`, 'DTSTAMP:' + stamp(new Date()),
+        ...timing, 'SUMMARY:' + escape(title), 'DESCRIPTION:' + escape(quote),
+        'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', 'DESCRIPTION:' + escape(title), 'END:VALARM',
+        'BEGIN:VALARM', 'TRIGGER:-PT2H', 'ACTION:DISPLAY', 'DESCRIPTION:' + escape(title), 'END:VALARM',
+        'END:VEVENT', 'END:VCALENDAR'];
+    // RFC 5545 folding counts UTF-8 bytes, not JavaScript characters.
+    const fold = line => {
+        const encoder = new TextEncoder();
+        let result = '', bytes = 0;
+        for (const ch of line) {
+            const size = encoder.encode(ch).length;
+            if (bytes + size > 75) { result += '\r\n '; bytes = 1; }
+            result += ch; bytes += size;
         }
-    }
-
-    if (!targetDate || isNaN(targetDate.getTime())) { 
-        showToast("Date is ambiguous or invalid. Cannot add to calendar.", 'error'); 
-        return; 
-    }
-
-    const year = targetDate.getFullYear();
-    const month = String(targetDate.getMonth() + 1).padStart(2, '0');
-    const day = String(targetDate.getDate()).padStart(2, '0');
-    const dtDate = `${year}${month}${day}`;
-    
-    let end = new Date(targetDate);
-    end.setDate(end.getDate() + 1);
-    const dtEnd = `${end.getFullYear()}${String(end.getMonth()+1).padStart(2,'0')}${String(end.getDate()).padStart(2,'0')}`;
-
-    const icsEscape = value => String(value ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-    const icsContent = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//DOC MITRA//EN", "CALSCALE:GREGORIAN",
-        "BEGIN:VEVENT", `UID:${Date.now()}@docmitra.com`, `DTSTAMP:${stamp}`,
-        `DTSTART;VALUE=DATE:${dtDate}`, `DTEND;VALUE=DATE:${dtEnd}`, `SUMMARY:${icsEscape(title)}`,
-        `DESCRIPTION:${icsEscape("Deadline: " + dateStr)}`,
-        "BEGIN:VALARM", "TRIGGER:-P1D", "ACTION:DISPLAY", `DESCRIPTION:${icsEscape("Reminder: " + title)}`, "END:VALARM",
-        "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", `DESCRIPTION:${icsEscape("Reminder: " + title)}`, "END:VALARM",
-        "END:VEVENT", "END:VCALENDAR"
-    ].join("\r\n");
-    
-    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `DocMitra_Deadline_${dtDate}.ics`;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    window.URL.revokeObjectURL(url);
-    
-    showToast("ICS file downloaded. Open it to add the reminder to your calendar.", 'info');
+        return result;
+    };
+    return lines.map(fold).join('\r\n') + '\r\n';
 }
+window.addToCalendar = function(index) {
+    const fact = currentAnalysis?.facts?.[index];
+    if (!fact?.verified || (fact.kind || '').toLowerCase() !== 'deadline' || !fact.calendar) {
+        showToast('No unambiguous cited calendar date. Cannot create a reminder.', 'error');
+        return;
+    }
+    try {
+        const ics = buildDeadlineICS(fact.calendar, fact.label, (fact.evidence || []).map(e => e.quote).join('\n'));
+        const url = URL.createObjectURL(new Blob([ics], {type: 'text/calendar;charset=utf-8'}));
+        const a = document.createElement('a');
+        a.href = url; a.download = `DocMitra_Deadline_${fact.calendar.date}.ics`;
+        document.body.appendChild(a); a.click(); a.remove();
+        // Some mobile browsers consume the blob asynchronously.
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        showToast('Calendar file downloaded. Open it in your calendar app to confirm the event.', 'info');
+    } catch (_) { showToast('Could not create the calendar file.', 'error'); }
+};
 
 // ---------- History ----------
 window.saveToHistory = function(docId, fileName, lang) {
