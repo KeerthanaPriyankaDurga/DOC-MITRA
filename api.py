@@ -27,7 +27,7 @@ from core.evidence import (segment, numbered, ids_valid, numbers_ok,
 
 # ---------------------------------------------------------------- config
 MAX_BYTES = 8 * 1024 * 1024
-MAX_PAGES = 20
+MAX_PAGES = 150
 SESSION_COOKIE = "docmitra_sid"
 SESSION_TTL = 4 * 3600
 SECURE_COOKIES = os.getenv("DOCMITRA_SECURE_COOKIES", "0") == "1"

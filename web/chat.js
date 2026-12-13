@@ -2,12 +2,15 @@
 async function sendChat() {
     const q = chatInput.value.trim();
     if (!q || !currentDocId) return;
-    const langClass = currentLanguage === 'Telugu' ? 'te-text' : (currentLanguage === 'Hindi' ? 'hi-text' : '');
+    
+    const langClassMap = { 'Telugu': 'te-text', 'Hindi': 'hi-text', 'Tamil': 'ta-text', 'Kannada': 'kn-text' };
+    const langClass = langClassMap[currentLanguage] || '';
 
     chatMessages.insertAdjacentHTML('beforeend', `<div class="msg-user">${esc(q)}</div>`);
     chatInput.value = '';
+    
     const loadingId = 'load-' + Date.now();
-    chatMessages.insertAdjacentHTML('beforeend', `<div class="msg-bot" id="${loadingId}">...</div>`);
+    chatMessages.insertAdjacentHTML('beforeend', `<div class="msg-bot" id="${loadingId}"><span class="material-symbols-rounded animate-pulse">more_horiz</span></div>`);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 
     try {
@@ -18,24 +21,32 @@ async function sendChat() {
         });
         const data = await res.json();
         document.getElementById(loadingId)?.remove();
+        
         if (!res.ok) throw new Error(String(data.detail || 'request failed'));
 
         if (data.abstained) {
             const note = t('abstainNote');
             chatMessages.insertAdjacentHTML('beforeend',
-                `<div class="msg-bot ${langClass}" style="color: var(--rose); font-style: italic;">${esc(data.answer)}${note ? `<br>${esc(note)}` : ''}</div>`);
+                `<div class="msg-bot ${langClass}" style="color: var(--rose); font-style: italic;">${esc(data.answer)}${note ? `<br><span style="font-size:0.8rem">${esc(note)}</span>` : ''}</div>`);
         } else {
             const quotes = (data.evidence || []).map(e => {
                 evidenceStore.push({ page: e.page, quote: e.quote });
-                return `<div class="risk-quote" style="margin-top:8px; padding:12px; font-size: 0.85rem;" onclick="showEvidenceAt(${evidenceStore.length - 1})">"${esc(e.quote)}" (${t('page')} ${esc(e.page)})</div>`;
+                return `<div class="risk-quote" style="margin-top:12px; padding:10px; font-size: 0.85rem;" onclick="showEvidenceAt(${evidenceStore.length - 1})">"${esc(e.quote)}" (${t('page')} ${esc(e.page)})</div>`;
             }).join('');
+            
+            const msgId = 'msg-' + Date.now();
             chatMessages.insertAdjacentHTML('beforeend', `
-                <div class="msg-bot ${langClass}">
+                <div class="msg-bot ${langClass}" id="${msgId}">
                     <div class="chat-answer-text" style="margin-bottom: 8px;">${esc(data.answer)}</div>
                     ${quotes}
-                    <button class="tts-btn" onclick="speakText(this.parentElement.querySelector('.chat-answer-text').innerText, this)">
-                        <span class="material-symbols-rounded">volume_up</span> ${t('listen')}
-                    </button>
+                    <div style="display:flex; gap:8px; margin-top:8px;">
+                        <button class="tts-btn" onclick="speakText(this.closest('.msg-bot').querySelector('.chat-answer-text').innerText, this)">
+                            <span class="material-symbols-rounded" style="font-size:18px;">volume_up</span>
+                        </button>
+                        <button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.msg-bot').querySelector('.chat-answer-text').innerText); showToast('Copied to clipboard', 'success');">
+                            <span class="material-symbols-rounded" style="font-size:18px;">content_copy</span>
+                        </button>
+                    </div>
                 </div>`);
         }
     } catch (err) {
@@ -45,15 +56,19 @@ async function sendChat() {
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
+// ---------- renderChatIntro ----------
 function renderChatIntro() {
-    const langClass = currentLanguage === 'Telugu' ? 'te-text' : (currentLanguage === 'Hindi' ? 'hi-text' : '');
+    const langClassMap = { 'Telugu': 'te-text', 'Hindi': 'hi-text', 'Tamil': 'ta-text', 'Kannada': 'kn-text' };
+    const langClass = langClassMap[currentLanguage] || '';
+    
     chatInput.placeholder = t('chatPlaceholder');
     const chips = (T[currentLanguage] || T.English).starters.map(q =>
-        `<button type="button" class="starter-chip" data-q="${esc(q)}" style="background:var(--gold-glow);color:var(--gold);border:1px solid rgba(212,175,55,0.3);border-radius:999px;padding:10px 16px;cursor:pointer;font:inherit;font-size:0.9rem;margin-right:8px;margin-bottom:8px;transition:all 0.2s;">${esc(q)}</button>`).join('');
+        `<button type="button" class="starter-chip" data-q="${esc(q)}" style="background:var(--gold-glow);color:var(--gold);border:1px solid rgba(221,187,67,0.3);border-radius:999px;padding:8px 14px;cursor:pointer;font:inherit;font-size:0.85rem;margin-right:8px;margin-bottom:8px;transition:all 0.2s;">${esc(q)}</button>`).join('');
+    
     chatMessages.innerHTML = `<div class="msg-bot ${langClass}">${esc(t('chatGreeting'))}</div><div style="display:flex;flex-wrap:wrap;margin-top:16px;">${chips}</div>`;
     
     chatMessages.querySelectorAll('.starter-chip').forEach(b => {
-        b.addEventListener('mouseover', () => b.style.background = 'rgba(212,175,55,0.25)');
+        b.addEventListener('mouseover', () => b.style.background = 'rgba(221,187,67,0.3)');
         b.addEventListener('mouseout', () => b.style.background = 'var(--gold-glow)');
         b.addEventListener('click', () => { chatInput.value = b.dataset.q; sendChat(); });
     });
@@ -65,17 +80,22 @@ async function deleteEverything() {
         const res = await fetch('/api/session', { method: 'DELETE' });
         if (!res.ok) throw new Error('delete failed');
         if (window.currentAudio) window.currentAudio.pause();
-        alert(t('deleted'));
-        window.location.reload();
+        
+        // Clear local storage
+        localStorage.removeItem('docmitra_history');
+        localStorage.removeItem('docmitra_lang');
+        localStorage.removeItem('docmitra_simple');
+        
+        showToast(t('deleted'), 'success');
+        setTimeout(() => window.location.reload(), 1500);
     } catch (e) {
-        alert(t('deleteFail'));
+        showToast(t('deleteFail'), 'error');
     }
 }
 
 function initChat() {
     console.log("chat.js loaded");
     
-    // Only bind events if app.js has loaded successfully
     if (typeof showView === 'undefined' || typeof t === 'undefined') {
         console.warn("app.js not loaded yet. Retrying in 100ms...");
         setTimeout(initChat, 100);
