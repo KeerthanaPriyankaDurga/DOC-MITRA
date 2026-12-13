@@ -9,7 +9,7 @@ from core.config import get_api_key, get_model, get_backup_model
 _client = None
 
 RETRY_CODES = {429, 503}
-TRIES_PER_MODEL = 2
+TRIES_PER_MODEL = 3
 
 
 def client():

@@ -58,6 +58,16 @@ function clearDocumentLocal(docId) {
     Object.keys(localStorage).filter(k => k === `checklist_${docId}` || k.startsWith(`checklist_${docId}_`)).forEach(k => localStorage.removeItem(k));
     renderHistory();
 }
+// Documents live in the server session, not in localStorage history.
+function recoverMissingDocument(docId, epoch) {
+    if (currentDocId !== docId || viewEpoch !== epoch) return;
+    clearDocumentLocal(docId);
+    currentDocId = null; currentAnalysis = null; evidenceStore = [];
+    chatInput.value = ''; chatMessages.replaceChildren();
+    document.getElementById('insights-pane').replaceChildren();
+    showView('home');
+    showToast('Document session unavailable. Please upload the document again.', 'error');
+}
 function activeProcessing(docId, epoch) {
     return currentDocId === docId && viewEpoch === epoch && processingView.classList.contains('active-view');
 }
@@ -416,6 +426,7 @@ async function explainAgain(docId, lang, epoch, simple) {
         });
         const data = await res.json();
         if (!activeProcessing(docId, epoch)) return;
+        if (res.status === 404) { recoverMissingDocument(docId, epoch); return; }
         if (!res.ok || data.status !== 'ready') throw new Error(data.detail || 'Translation failed');
         acceptAnalysis(docId, data, epoch);
     } catch (e) {
@@ -545,6 +556,7 @@ function pollStatus(docId, epoch = viewEpoch) {
             const res = await fetch(`/api/documents/${docId}`);
             const data = await res.json();
             if (!activeProcessing(docId, epoch)) return;
+            if (res.status === 404) { recoverMissingDocument(docId, epoch); return; }
             if (!res.ok) throw new Error(data.detail || 'Document not found');
             const stage = document.getElementById('process-stage');
             if (stage) stage.textContent = t(data.stage === 'transcribing' ? 'transcribing' : data.stage === 'validating' ? 'validating' : 'analysing');
@@ -1136,8 +1148,7 @@ window.loadHistoryDoc = async function(docId) {
         const data = await res.json();
         if (!activeProcessing(docId, epoch)) return;
         if (res.status === 404) {
-            clearDocumentLocal(docId); currentDocId = null; showView('home');
-            showToast('Session expired. Upload again.', 'error'); return;
+            recoverMissingDocument(docId, epoch); return;
         }
         if (!res.ok) throw new Error(data.detail || 'Could not open document');
         if (data.status === 'ready') {

@@ -33,6 +33,7 @@ async function sendChat() {
         document.getElementById(loadingId)?.remove();
         
         if (!stillCurrent()) return;
+        if (res.status === 404) { recoverMissingDocument(requestDocId, requestEpoch); return; }
         if (!res.ok) throw new Error(String(data.detail || 'request failed'));
 
         if (data.abstained) {

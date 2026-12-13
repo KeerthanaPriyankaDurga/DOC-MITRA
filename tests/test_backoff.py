@@ -40,20 +40,30 @@ def run(behaviour):
     return out, fake.calls
 
 
-main, backup = llm.get_model(), llm.get_backup_model()
-assert main != backup, "main and backup model must be different (check .env)"
+def test_models_are_distinct():
+    assert llm.get_model() != llm.get_backup_model(), "main and backup model must be different (check .env)"
 
-# 1. main always rate-limited -> 3 tries on main, then backup answers
-out, calls = run(lambda m, n: FakeErr(429) if m == main else "ok")
-assert out == "ok" and calls == [main] * 3 + [backup], calls
-print("PASS 1: 429 on main -> backoff x3 -> backup answers")
 
-# 2. main fails twice with 503, then works -> no fallback needed
-out, calls = run(lambda m, n: FakeErr(503) if n < 3 else "ok")
-assert out == "ok" and calls == [main] * 3, calls
-print("PASS 2: 503 twice, then success on main")
+def test_rate_limit_retries_then_fallback():
+    main, backup = llm.get_model(), llm.get_backup_model()
+    out, calls = run(lambda m, n: FakeErr(429) if m == main else "ok")
+    assert out == "ok" and calls == [main] * 3 + [backup], calls
 
-# 3. bad request (400) -> not retried; backup tried once; both fail -> clear error
-out, calls = run(lambda m, n: FakeErr(400))
-assert isinstance(out, RuntimeError) and calls == [main, backup], calls
-print("PASS 3: 400 is not retried, clear error raised")
+
+def test_two_unavailable_responses_then_success():
+    main = llm.get_model()
+    out, calls = run(lambda m, n: FakeErr(503) if n < 3 else "ok")
+    assert out == "ok" and calls == [main] * 3, calls
+
+
+def test_bad_request_is_not_retried():
+    main, backup = llm.get_model(), llm.get_backup_model()
+    out, calls = run(lambda m, n: FakeErr(400))
+    assert isinstance(out, RuntimeError) and calls == [main, backup], calls
+
+
+if __name__ == "__main__":
+    test_models_are_distinct()
+    test_rate_limit_retries_then_fallback()
+    test_two_unavailable_responses_then_success()
+    test_bad_request_is_not_retried()
