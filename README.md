@@ -1,4 +1,3 @@
-<img width="1972" height="2346" alt="image" src="https://github.com/user-attachments/assets/bc57572a-0fe7-451b-9e98-fb23c6ec0f7d" /><img width="1972" height="2346" alt="image" src="https://github.com/user-attachments/assets/c045b3dc-110e-4bb6-b1c1-4b7a57bc291d" /># DOC MITRA
 
 ### Your Documents. Your Language. Your Understanding.
 
@@ -102,6 +101,8 @@ Identify relevant dates and use the available calendar export functionality to k
 ## 6. System Architecture
 
 The architecture diagram represents the application components and the flow of information between the user interface, backend, AI processing, and document outputs.
+<img width="1972" height="2346" alt="image" src="https://github.com/user-attachments/assets/c045b3dc-110e-4bb6-b1c1-4b7a57bc291d" /># DOC MITRA
+
 
              USER
                |
