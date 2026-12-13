@@ -17,29 +17,32 @@
       </div>
       
       <button class="btn btn-primary" style="margin-top: 24px; justify-content: flex-start;" onclick="window.location.reload()">
-        <span class="material-symbols-rounded">add_circle</span> New Document
+        <span class="material-symbols-rounded">add_circle</span> <span data-i18n="newDoc">New Document</span>
       </button>
 
       <nav class="side-nav">
-        <a href="#" class="active"><span class="material-symbols-rounded">space_dashboard</span> Workspace</a>
-        <a href="#"><span class="material-symbols-rounded">history</span> Recent Docs</a>
-        <a href="#"><span class="material-symbols-rounded">settings</span> Settings</a>
+        <a href="#" class="active"><span class="material-symbols-rounded">space_dashboard</span> <span data-i18n="navWorkspace">Workspace</span></a>
+        <a href="#"><span class="material-symbols-rounded">history</span> <span data-i18n="navRecent">Recent Docs</span></a>
+        <a href="#"><span class="material-symbols-rounded">settings</span> <span data-i18n="navSettings">Settings</span></a>
       </nav>
 
       <div class="sidebar-footer">
+        <button class="btn btn-danger" data-delete-all style="width:100%; margin-bottom:16px; justify-content:flex-start;">
+          <span class="material-symbols-rounded">delete_forever</span> <span data-i18n="deleteAll">Delete everything</span>
+        </button>
         <div class="privacy-badge">
           <span class="material-symbols-rounded" style="font-size: 16px;">lock</span>
-          <span>Privacy First</span>
+          <span data-i18n="privacyBadge">Privacy First</span>
         </div>
-        <p style="font-size: 0.75rem; color: var(--slate-500); margin-top: 8px;">Documents are processed temporarily. No permanent storage.</p>
+        <p style="font-size: 0.75rem; color: var(--slate-500); margin-top: 8px;" data-i18n="privacyText">Documents are processed temporarily. No permanent storage.</p>
       </div>
     </aside>
 
     <main class="main-content">
       <div id="home-view" class="view-section active-view animate-fade-up">
         <div class="hero">
-          <h1>Understand any document<br><span style="color: var(--indigo);">in your language.</span></h1>
-          <p>Upload a rental agreement, bank statement, or official notice. Get a plain-language explanation with verified proof.</p>
+          <h1><span data-i18n="heroTitle1">Understand any document</span><br><span style="color: var(--indigo);" data-i18n="heroTitle2">in your language.</span></h1>
+          <p data-i18n="heroSub">Upload a rental agreement, bank statement, or official notice. Get a plain-language explanation with verified proof.</p>
         </div>
 
         <div class="card upload-card">
@@ -47,15 +50,15 @@
             <div class="upload-options-row">
               <div id="drop-zone" class="drop-zone">
                 <div class="icon-circle"><span class="material-symbols-rounded" style="font-size: 28px; color: var(--indigo);">upload_file</span></div>
-                <h3>Upload File</h3>
-                <p>PDF, JPG, or PNG (Max 8MB)</p>
+                <h3 data-i18n="uploadFile">Upload File</h3>
+                <p data-i18n="uploadLimit">PDF, JPG, or PNG (Max 8MB)</p>
                 <input type="file" id="file-input" accept=".pdf, .jpg, .jpeg, .png" style="display: none;" />
               </div>
 
               <div id="camera-zone" class="drop-zone" onclick="document.getElementById('camera-input').click()">
                 <div class="icon-circle"><span class="material-symbols-rounded" style="font-size: 28px; color: var(--mint);">photo_camera</span></div>
-                <h3>Scan Document</h3>
-                <p>Use your camera to scan</p>
+                <h3 data-i18n="scanDoc">Scan Document</h3>
+                <p data-i18n="scanDesc">Use your camera to scan</p>
                 <input type="file" id="camera-input" accept="image/*" capture="environment" style="display: none;" />
               </div>
             </div>
@@ -67,15 +70,14 @@
 
             <div class="settings-row">
               <div class="input-group">
-                <label><span class="material-symbols-rounded" style="font-size:18px; vertical-align:middle">translate</span> Language</label>
+                <label><span class="material-symbols-rounded" style="font-size:18px; vertical-align:middle">translate</span> <span data-i18n="language">Language</span></label>
                 <select id="language">
                   <option value="Telugu">తెలుగు (Telugu)</option>
                   <option value="English">English</option>
-                  <option value="Hindi">हिंदी (Hindi)</option>
                 </select>
               </div>
               <div class="input-group toggle-group">
-                <label>Simple words</label>
+                <label data-i18n="simpleWords">Simple words</label>
                 <label class="toggle">
                   <input type="checkbox" id="simple-mode">
                   <span class="slider"></span>
@@ -84,9 +86,13 @@
             </div>
 
             <button type="submit" id="submit-btn" class="btn btn-primary btn-large" disabled>
-              Explain Document <span class="material-symbols-rounded">arrow_forward</span>
+              <span data-i18n="explainBtn">Explain Document</span> <span class="material-symbols-rounded">arrow_forward</span>
             </button>
           </form>
+        </div>
+        
+        <div class="disclaimer" id="disclaimer">
+          ⚖️ <span id="disclaimer-text" data-i18n="disclaimerText">DOC MITRA provides document explanations for informational purposes only. It does not provide legal, financial, or medical advice. Please consult a qualified professional for important decisions.</span>
         </div>
       </div>
 
@@ -102,24 +108,22 @@
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <span class="material-symbols-rounded" style="color: var(--indigo); font-size: 28px;">smart_toy</span>
                   <div>
-                    <h3 style="font-size: 1rem;">AI Mitra</h3>
-                    <p style="font-size: 0.75rem; color: var(--mint); font-weight: 600;">● Grounded in Source</p>
+                    <h3 style="font-size: 1rem;" data-i18n="chatTitle">DOC MITRA Assistant</h3>
+                    <p style="font-size: 0.75rem; color: var(--mint); font-weight: 600;" data-i18n="chatStatus">● Grounded in Source</p>
                   </div>
                 </div>
-                <button class="btn btn-ghost" style="padding: 4px;" title="Clear Chat" onclick="document.getElementById('chat-messages').innerHTML=''">
+                <button class="btn btn-ghost" style="padding: 4px;" title="Clear Chat" onclick="renderChatIntro()">
                   <span class="material-symbols-rounded">delete</span>
                 </button>
               </div>
               
               <div id="chat-messages">
-                <div class="msg-bot">
-                  Hello! I've analyzed this document. Ask me anything, and I'll give you answers with exact quotes.
-                </div>
+                <div class="msg-bot" data-i18n="chatGreeting">Hello! I've analyzed this document. Ask me anything, and I'll give you answers with exact quotes.</div>
               </div>
               
               <div class="chat-input-area">
                 <button id="mic-btn" class="btn btn-ghost" style="padding: 8px; border-radius: 50%;"><span class="material-symbols-rounded">mic</span></button>
-                <input type="text" id="chat-input" placeholder="Ask a question..." autocomplete="off" />
+                <input type="text" id="chat-input" placeholder="Ask a question..." autocomplete="off" data-i18n-placeholder="chatPlaceholder" />
                 <button class="btn btn-primary" id="chat-send" style="padding: 8px 16px; border-radius: var(--radius-full);"><span class="material-symbols-rounded">send</span></button>
               </div>
             </div>
@@ -130,15 +134,15 @@
   </div>
 
   <nav class="bottom-nav">
-    <a href="#" class="active" onclick="window.location.reload()"><span class="material-symbols-rounded">home</span> Home</a>
-    <a href="#"><span class="material-symbols-rounded">chat</span> Chat</a>
-    <a href="#"><span class="material-symbols-rounded">settings</span> Settings</a>
+    <a href="#" class="active" onclick="window.location.reload()"><span class="material-symbols-rounded">home</span> <span data-i18n="navHome">Home</span></a>
+    <a href="#"><span class="material-symbols-rounded">chat</span> <span data-i18n="navChat">Chat</span></a>
+    <a href="#" data-delete-all><span class="material-symbols-rounded">delete_forever</span> <span data-i18n="deleteAll">Delete</span></a>
   </nav>
 
   <div id="evidence-modal" class="modal-overlay">
     <div class="card modal-content animate-fade-up">
       <div class="modal-header">
-        <h3><span class="material-symbols-rounded" style="color: var(--indigo); vertical-align: bottom;">format_quote</span> Source Evidence</h3>
+        <h3><span class="material-symbols-rounded" style="color: var(--indigo); vertical-align: bottom;">format_quote</span> <span data-i18n="modalTitle">Source Evidence</span></h3>
         <button onclick="document.getElementById('evidence-modal').style.display='none'" class="close-btn"><span class="material-symbols-rounded">close</span></button>
       </div>
       <p id="modal-page" style="font-weight: 600; color: var(--slate-500); font-size: 0.9rem; margin-bottom: 12px;">Page X</p>
@@ -147,5 +151,6 @@
   </div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/chat.js"></script>
 </body>
 </html>
